@@ -1,16 +1,17 @@
 """Reads what the app needs read: figures you asked for right now first, then new imports. Started and stopped by the app.
 While read_library.py is running in Terminal, 3D readings wait in app.db and move into mangaposer.db once it is finished, so the two never save the same thing twice."""
-import gc,cast; from core import *; import numpy as np
+import gc,tempfile,cast; from core import *; import numpy as np; from machine import STOP,ask,testing,hold as reason,worked,fresh,finish,tool,wake,tables
 from models import SAM3D,imread; import final_model as fm
-par=os.getppid(); on=[None]; untimed=set(); sam=None; idle=time.time(); last=(None,None); cur=None; bad=set(); CUT=fm.CFG['has_pose']['cutoff']; new=set()
+par=os.getppid(); on=[None]; TOOK={}; sam=None; idle=time.time(); last=(None,None); cur=None; bad=set(); CUT=fm.CFG['has_pose']['cutoff']; new=set()
 def sort(vid=None):
     """work out who the new figures are, a few at a time, then keep the main characters. True while there is more to do"""
     if other_reader(): return False
-    R,S=cast.missing(CUT,vid)
-    if R: cast.learn(R); new.update(r['sid'] for r in R); return True
+    R,S=cast.missing(CUT,vid,12)
+    if R: t=time.time(); cast.learn(R); took('who',t); new.update(r['sid'] for r in R); return True
     if new: cast.free(); [(cast.group(s),cast.apply(s)) for s in list(new)]; new.clear()
     return False
-setup(); cast.tables()
+setup(); cast.tables(); tables()
+def took(k,t): TOOK[k]=TOOK.get(k,0)+time.time()-t
 def alive(): return os.getppid()==par
 def flush():
     a=app(); R=a.execute('select * from pose3d').fetchall()
@@ -25,12 +26,27 @@ def read(fid):
     if r and not have and not a.execute('select 1 from pose3d where figure_id=?',(fid,)).fetchone():
         if sam is None: sam=SAM3D()
         if last[0]!=r['file']: last=(r['file'],imread(r['file']))
-        j,D=sam(last[1],[r['x0'],r['y0'],r['x1'],r['y1']]); a.execute('insert or replace into pose3d values(?,?,?,?)',(fid,json.dumps({n:[round(float(v[0]),1),round(float(v[1]),1)] for n,v in zip(JN,j)}),int(round(np.degrees(np.arctan2(D[1,0],D[1,2]))))%360,json.dumps(np.round(D,3).tolist())))
+        t=time.time(); j,D=sam(last[1],[r['x0'],r['y0'],r['x1'],r['y1']]); took('body',t); a.execute('insert or replace into pose3d values(?,?,?,?)',(fid,store.pack_joints(j),int(round(np.degrees(np.arctan2(D[1,0],D[1,2]))))%360,store.pack_parts(D)))
     a.execute('delete from now where figure_id=?',(fid,)); a.commit(); a.close(); flush()
 def todo(vid):
     c=main(); R=[r[0] for r in c.execute("select f.id from figure f join page p on p.id=f.page_id where (p.volume_id=? or p.id in(select cast(substr(r.model,14) as int) from page_read r join page c on c.id=r.page_id where c.volume_id=? and r.model like 'copy of page %')) and f.pose_chance>=? and not exists(select 1 from pose q where q.figure_id=f.id and q.source='sam3d_body') order by p.number,f.id",(vid,vid,fm.CFG['has_pose']['cutoff']))]; c.close(); a=app(); S={r[0] for r in a.execute('select figure_id from pose3d')}; a.close(); return [i for i in R if i not in S and i not in bad]
 clear=cast.clear
-def figures(file): return subprocess.run([sys.executable,ROOT+'/code/../code/read_library.py','--pass','1','--only',file],capture_output=True,text=True)
+P1=ROOT+'/code/../code/read_library.py'
+def figures(file,line):
+    """find the figures of one chapter, in a process of its own. When the speed changes, the scan has to wait, or line() says the chapter was taken out of the line,
+    it finishes the page it is on, saves it and stops. Returns (worked, all pages are done, what it said)"""
+    while f'{P1} --pass 1' in ask('ps','-axo','command='): time.sleep(.5)      # one left over from before a restart is on its last page
+    if os.path.exists(STOP): os.remove(STOP)
+    halt=False; seen=0
+    with tempfile.TemporaryFile('w+') as o,tempfile.TemporaryFile('w+') as e:
+        P=subprocess.Popen([sys.executable,P1,'--pass','1','--only',file],stdout=o,stderr=e,stdin=subprocess.DEVNULL,env=dict(os.environ,MANGA_STOP=STOP))
+        while P.poll() is None:
+            time.sleep(.3); p=pace()
+            if not halt and time.time()-seen>1: seen=time.time(); halt=turned(p) or bool(hold(p,False)) or not line() or not alive()
+            elif not halt: halt=turned(p) or bool(p.get('paused'))
+            if halt: open(STOP,'w').close()
+        o.seek(0); e.seek(0); T=next((json.loads(l[1:]) for l in o if l.startswith('@{')),{}); [TOOK.__setitem__(k,TOOK.get(k,0)+v) for k,v in T.items()]; err=e.read()[-800:]
+    halt and os.path.exists(STOP) and os.remove(STOP); return P.returncode==0,not halt,err
 def tryout(tok):
     """'Just try it': reads pictures in a temporary folder and writes the result next to them. Nothing goes into the library"""
     global sam
@@ -66,69 +82,64 @@ def step():
         def to(st): a.execute('update scan set state=? where volume_id=?',(st,v)); a.commit()
         if s['state'] in('wait','find'):
             to('find')
-            if s['again'] and s['state']=='wait': clear(v); worked(v,'mac',0,0,True)
-            elif s['state']=='wait':
-                c=main(); half=c.execute('select 1 from page_read r join page p on p.id=r.page_id where p.volume_id=? limit 1',(v,)).fetchone(); c.close()
-                if half: untimed.add(v)      # partly done before, so its time says nothing about a whole chapter
-            c=main(); f=c.execute('select file from volume where id=?',(v,)).fetchone(); c.close(); r=figures(f[0]) if f else None
-            if r is None or r.returncode: print(r.stderr[-600:] if r else 'chapter is gone',flush=True); a.execute('delete from scan where volume_id=?',(v,)); a.commit()
-            else: to('fit')
+            if s['again'] and s['state']=='wait': clear(v)
+            fresh(v); c=main(); f=c.execute('select file from volume where id=?',(v,)).fetchone(); c.close(); ok,full,err=figures(f[0],lambda:a.execute('select 1 from scan where volume_id=?',(v,)).fetchone()) if f else (False,False,'chapter is gone')
+            if not ok: print(err,flush=True); a.execute('delete from scan where volume_id=?',(v,)); a.commit()
+            elif full: to('fit')
         else:
             T=None if sort(v) else todo(v)
             if T is None: pass
             elif T: read(T[0])
-            else: a.execute('delete from scan where volume_id=?',(v,)); a.commit()
+            else: a.execute('delete from scan where volume_id=?',(v,)); a.commit(); finish([v])
         a.close(); return True
     if not j: return sort()
     on[0]=j['volume_id']
     if j['state']=='reading':
-        r=figures(j['file']); a=app()
-        if r.returncode: print(r.stderr[-800:],flush=True); a.execute("update import set state='failed',note='The scanner stopped on this one. Remove it and add it again.' where id=?",(j['id'],))
-        else: a.execute("update import set state='reading3d' where id=?",(j['id'],))
+        fresh(on[0]); a=app(); ok,full,err=figures(j['file'],lambda:a.execute('select 1 from import where id=?',(j['id'],)).fetchone())
+        if not ok: print(err,flush=True); a.execute("update import set state='failed',note='The scanner stopped on this one. Remove it and add it again.' where id=?",(j['id'],))
+        elif full: a.execute("update import set state='reading3d' where id=?",(j['id'],))
         a.commit(); a.close(); return True
     if sort(j['volume_id']): return True
     T=todo(j['volume_id'])
     if T: read(T[0])
-    else: a=app(); a.execute("update import set state='done' where id=?",(j['id'],)); a.commit(); a.close()
+    else: a=app(); a.execute("update import set state='done' where id=?",(j['id'],)); a.commit(); a.close(); finish([j['volume_id']])
     return True
 a=app(); new|={r[0] for r in a.execute('select distinct series_id from who')}; a.close()
 QUIET=os.environ.get('MANGA_PACE')=='quiet'
 if QUIET and sys.platform!='darwin': os.nice(15)
-def ask(*c):
-    try: return subprocess.run(c,capture_output=True,text=True,timeout=5).stdout
-    except Exception: return ''
-_h=[0,'']
-def hold():
-    """a reason to wait, or ''. Looked at every ten seconds. A figure you asked for right now is never held back"""
-    if time.time()-_h[0]<10: return _h[1]
-    p=pace(); w=''; mac=sys.platform=='darwin'; a=app(); n=a.execute("select (select count(*) from now)+(select count(*) from try where state='wait')").fetchone()[0]; a.close()
-    if not n:
-        w=tight(); G=CACHE+'/gpu_now.json'
-        if not w and os.path.exists(G) and time.time()-os.path.getmtime(G)<2400: w='Waiting for the graphics chip test'
-        if w: pass
-        elif p['when']=='night' and 7<=time.localtime().tm_hour<23: w='Waiting for the night, 11 pm to 7 am'
-        elif p['when']=='away' and mac:
-            m=re.search(r'"HIDIdleTime" = (\d+)',ask('/usr/sbin/ioreg','-c','IOHIDSystem','-d','4'))
-            if m and int(m[1])<300e9: w='Waiting until nobody has used this Mac for 5 minutes'
-        if not w and p['pace']=='quiet' and mac:
-            if 'Battery Power' in ask('/usr/bin/pmset','-g','batt'): w='Waiting for the power cable'
-            elif (m:=re.search(r'CPU_Speed_Limit\s*=\s*(\d+)',ask('/usr/bin/pmset','-g','therm'))) and int(m[1])<100: w='Letting the Mac cool down'
-    _h[:]=[time.time(),w]; return w
-held=0
+def turned(p): return (p['pace']=='quiet')!=QUIET
+def urgent(): a=app(); n=a.execute("select (select count(*) from now)+(select count(*) from try where state='wait')").fetchone()[0]; a.close(); return n
+_h=[0,'',None]
+def hold(p,ask_first=True):
+    """a reason to wait, or ''. Looked at every ten seconds, and at once when a setting changes. A figure you asked for right now is never held back"""
+    if ask_first and urgent(): return ''
+    if time.time()-_h[0]>10 or _h[2]!=p: _h[:]=[time.time(),reason(p),p]
+    return _h[1]
+AW=[None]
+def awake(on):
+    """keep the Mac awake, or let go. caffeinate also ends by itself with this process"""
+    if on and not(AW[0] and AW[0].poll() is None) and sys.platform=='darwin' and tool('caffeinate'): AW[0]=subprocess.Popen([tool('caffeinate'),'-i','-w',str(os.getpid())],stdin=subprocess.DEVNULL)
+    elif not on and AW[0]: AW[0].terminate(); AW[0].wait(); AW[0]=None
+def nap(s,p):
+    """sleep, but notice a changed setting right away"""
+    end=time.time()+s
+    while time.time()<end and pace()==p and alive(): time.sleep(min(.3,s))
+held=0; SIGN=CACHE+'/pace_now'
 while alive():
-    if (pace()['pace']=='quiet')!=QUIET: break      # the app starts it again at the new speed
-    a=app(); wk=a.execute("select (select count(*) from scan)+(select count(*) from import where state in('reading','reading3d'))").fetchone()[0]; a.close(); w=hold() if wk else ''
+    p=pace()
+    if turned(p): break      # the app starts it again at the new speed
+    a=app(); wk=a.execute("select (select count(*) from scan)+(select count(*) from import where state in('reading','reading3d'))").fetchone()[0]; a.close(); t=testing(); w=t or (hold(p) if wk else '')      # nothing runs next to a test, not even a figure you asked for
     if w:
-        with open(CACHE+'/pace_now','w') as f: f.write(w)
-        held=held or time.time(); idle=time.time()
-        if (time.time()-held>60 or tight()) and sam is not None: sam=None; gc.collect()      # give the memory back while waiting
-        time.sleep(4); continue
-    if held: held=0; os.path.exists(CACHE+'/pace_now') and os.remove(CACHE+'/pace_now')
-    on[0]=None; t0=time.time()
+        with open(SIGN,'w') as f: f.write(w)
+        held=held or time.time(); idle=time.time(); awake(wake(w))
+        if (t or time.time()-held>60 or tight()) and sam is not None: sam=None; gc.collect()      # give the memory back while waiting
+        nap(1 if t else 4,p); continue
+    if held: held=0; os.path.exists(SIGN) and os.remove(SIGN)
+    awake(True); on[0]=None; t0=time.time(); TOOK.clear()
     try:
         busy=step()
-        if QUIET and busy: time.sleep(min(20,.6*(time.time()-t0)))      # a rest after every piece of work keeps the heat down
-        if on[0] and on[0] not in untimed: worked(on[0],'mac',time.time()-t0)
+        if QUIET and busy: nap(min(20,.6*(time.time()-t0)),p)      # a rest after every piece of work keeps the heat down
+        if on[0]: worked(on[0],'mac',time.time()-t0,**TOOK)
     except sqlite3.OperationalError as e: print('waiting for the database:',e,flush=True); time.sleep(1); busy=True
     except Exception as e:      # one bad figure or a removed file must not stop everything else
         print('skipped one figure:',repr(e),flush=True); last=(None,None); a=app(); a.execute('delete from now where figure_id=?',(cur,)); a.commit(); a.close(); bad.add(cur); busy=True; time.sleep(.2)
@@ -136,3 +147,4 @@ while alive():
     if time.time()-idle>90 and sam is not None: sam=None; gc.collect()
     if time.time()-idle>120: flush(); break
     time.sleep(1)
+if os.path.exists(SIGN): os.remove(SIGN)

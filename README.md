@@ -14,15 +14,12 @@ It finds every person in your manga, works out how each body is posed in 3D, and
 ### Find a pose
 Start from a pose at the bottom, or select any picture. The number shows how close the match is: dark green is 75% and up, green 55%, yellow 35%.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/wall-dark.webp">
-  <img src="docs/wall-light.webp" alt="Wall view: the chosen figure first, then similar poses with their match percentages">
-</picture>
+![Common poses: the poses that turn up most in the library, each with a drawing, a count and a small figure. Selecting one puts it in the middle](docs/common.webp)
 
-### Two layouts
-**Wall** is a simple scrolling grid. **Center** puts the best match in the middle and spreads the rest around it, in four families of shapes with four variations each.
+### Shapes
+The best match sits in the middle and the rest spreads out from it, filling the window for as far as you look, in four families of shapes: circles, panels, columns and hexagons. **Common poses** lists what your library holds most of.
 
-![Four Center layouts: slanted panels, circles, spiral and columns](docs/shapes.webp)
+![Four layouts: circles, action panels, leaning columns and hexagons, all with broken outer edges](docs/shapes.webp)
 
 ### See how each figure was read
 Every page shows its figures, joints and 3D body. Drag the body to turn it.

@@ -1,8 +1,11 @@
 """Scanning on a rented Modal graphics card, from the app. code/cloud_scan.py does the work there; this starts it, follows it, and puts the results in the library.
 The scan runs on Modal's side. If the app closes or this Mac stops, it goes on there up to your limit, and back() picks it up at the next start.
 Your Modal sign-in stays with Modal's own program (~/.modal.toml). The app never sees it."""
-import gzip,base64,shutil; from core import *; import cast
-SECOND=.000553+4*.0000131+24*.00000222; ENV='manga-gpu';      # dollars a second for an L40S with 4 cores and 24 GB
+import gzip,base64,shutil; from core import *; import cast; from machine import worked,finish,card
+EXTRA=4*.0000131+24*.00000222; PRICE={('Modal','L40S'):(.000553+EXTRA,48),('Modal','A10'):(.000275+EXTRA,24)}; CARD=('Modal','L40S'); SECOND=PRICE[CARD][0]; ENV='manga-gpu'      # dollars a second with 4 cores and 24 GB, and the card's own memory. Another provider or card: add a line
+def ran(o):
+    """what a result cost and which card made it: for worked(). A result file may name its provider and card, and the seconds of each step"""
+    k=(o.get('provider') or CARD[0],o.get('card') or CARD[1]); p,g=PRICE.get(k,(SECOND,None)); s=o.get('seconds') or 0; T={x:float(v) for x,v in (o.get('steps') or {}).items() if x in('find','joints','who','body')}; return dict(sec=s,cost=s*p,by=card(*k,g,p*3600),new=True,**T)
 DIR=CACHE+'/cloud'; ST=dict(run=None,step='',n=0,total=0,spent=0.,cap=0.,error=None,log=[],done=False,found=0); CK=dict(at=0,ok=None,busy=False); L_=threading.Lock()
 def cmd():
     for u in(shutil.which('uv'),os.path.expanduser('~/.local/bin/uv'),'/opt/homebrew/bin/uv','/usr/local/bin/uv'):
@@ -31,7 +34,7 @@ def start(files,cap,again,done,only_send=False):
         if not CK.get('env'): subprocess.run(cmd()+['environment','create','--restricted',ENV],cwd=ROOT,capture_output=True); CK['env']=True
         for x in('job.json','stop'):
             if os.path.exists(f'{DIR}/{x}') and not only_send: os.remove(f'{DIR}/{x}')
-        a=cmd()+['run','--detach','--env',ENV,ROOT+'/code/cloud_scan.py','--files',p,'--cap',str(cap)]+(['--again'] if again else [])
+        a=cmd()+['run','--detach','--env',ENV,ROOT+'/code/cloud_scan.py::main','--files',p,'--cap',str(cap)]+(['--again'] if again else [])
         if only_send: a=cmd()[:-1]+['python',ROOT+'/code/cloud_send.py',p]
         ST['run']=launch(a)
     threading.Thread(target=follow,args=(ST['run'],done),daemon=True).start(); return True
@@ -103,7 +106,7 @@ def backfill():
         try: o=json.load(gzip.open(f,'rt'))
         except Exception: continue
         v=V.get(o['file'])
-        if v in D and v not in H: worked(v,'cloud',o.get('seconds') or 0,(o.get('seconds') or 0)*SECOND)
+        if v in D and v not in H: worked(v,'cloud',**ran(o))
 def waiting():
     """results that came back but are not in the library yet"""
     import glob; I=added(); return [f for f in sorted(glob.glob(DIR+'/*.json.gz')) if I.get(os.path.basename(f))!=os.path.getmtime(f)]
@@ -123,10 +126,33 @@ def meter():
     except Exception: return None
 def key(f): import hashlib; return hashlib.sha1(f.encode()).hexdigest()[:16]
 class Later(Exception): """nothing is wrong, but this chapter has to wait"""
+def bodies(o):
+    """the same chapter with better 3D bodies (see refit in code/cloud_scan.py). Only the bodies change: figures, joints, names and hearts stay. Also for figures that were set aside"""
+    import numpy as np; from models import iou; c=main(True); c.isolation_level=None; a=app(); N=[]; n=0
+    try:
+        c.execute('begin immediate')
+        for p in o['pages']:
+            F=c.execute('select id,x0,y0,x1,y1 from figure where page_id=(select id from page where file=?)',(f"{o['file']}::{p['name']}",)).fetchall(); used=set()
+            for q in p.get('figs',[]):
+                if not q.get('d') or not F: continue
+                v=iou(q['b'],[list(x)[1:] for x in F]); k=int(v.argmax()); fid=F[k][0]
+                if v[k]<=.9 or k in used: continue
+                used.add(k); D=q['d']; new=dict(joints=store.pack_joints(q['k']),facing=int(round(np.degrees(np.arctan2(D[1][0],D[1][2]))))%360,parts3d=store.pack_parts(D)); n+=1
+                if not c.execute("update pose set joints=?,facing=?,parts3d=? where figure_id=? and source='sam3d_body'",(*new.values(),fid)).rowcount: N.append((fid,new))
+        for fid,new in N:
+            r=a.execute("select row from aside where figure_id=? and source='sam3d_body'",(fid,)).fetchone()
+            if r: a.execute("update aside set row=? where figure_id=? and source='sam3d_body'",(store.pack_row({**store.row(fid,'sam3d_body',r[0]),**new}),fid))
+        c.execute('commit'); a.commit()
+    except Exception:
+        if c.in_transaction: c.execute('rollback')
+        a.rollback(); raise
+    finally: c.close(); a.close()
+    return len(o['pages']),n
 def put(path):
     """one scanned chapter into the library. Everything or nothing: if it fails half way, the library is as it was. Returns (pages, poses)"""
-    import numpy as np; from models import iou; o=json.load(gzip.open(path,'rt')); f=o['file']; pack=lambda k:json.dumps({n:[round(float(v[0]),1),round(float(v[1]),1)] for n,v in zip(JN,k)}); c=main(True); V=c.execute('select id,series_id from volume where file=?',(f,)).fetchone()
+    import numpy as np; from models import iou; o=json.load(gzip.open(path,'rt')); f=o['file']; pack=store.pack_joints; c=main(True); V=c.execute('select id,series_id from volume where file=?',(f,)).fetchone()
     if not V: c.close(); raise ValueError('that chapter is no longer in the library')
+    if o.get('refit') and c.execute("select 1 from page p join page_read r on r.page_id=p.id where p.volume_id=? and r.model not like 'copy%' limit 1",(V[0],)).fetchone(): c.close(); r=bodies(o); I=added(); I[os.path.basename(path)]=os.path.getmtime(path); open(DIR+'/added.json','w').write(json.dumps(I)); return r
     if set(names(f))!={p['name'] for p in o['pages']}: c.close(); raise ValueError('the chapter file has changed since it was sent. Scan it again')
     import hashlib,zipfile; vid,sid=V[0],V[1]; c.close()
     with zipfile.ZipFile(os.path.join(ROOT,f)) as z:      # every page must be the very same picture that was scanned
@@ -153,13 +179,13 @@ def put(path):
                 if v.max()>.9 and k not in used: used.add(k); fid=old[k][0]; c.execute('update figure set pose_chance=?,panel=coalesce(panel,?) where id=?',(q['p'],pn,fid)); c.execute("delete from pose where figure_id=? and source in('dwpose_l','sdpose','sam3d_body')",(fid,))
                 else: fid=c.execute('insert into figure(page_id,panel,x0,y0,x1,y1,detector,confidence,pose_chance) values(?,?,?,?,?,?,?,?,?)',(pid,pn,*b,'manga109_m + anime_person',q['c'],q['p'])).lastrowid
                 for s,z in(('dwpose_l',q['dw']),('sdpose',q.get('sd'))):
-                    if z: c.execute('insert into pose(figure_id,source,joints,joint_conf) values(?,?,?,?)',(fid,s,pack(z),json.dumps([round(x[2],2) for x in z])))
-                if q.get('d'): D=q['d']; c.execute('insert into pose(figure_id,source,joints,facing,parts3d) values(?,?,?,?,?)',(fid,'sam3d_body',pack(q['k']),int(round(np.degrees(np.arctan2(D[1][0],D[1][2]))))%360,json.dumps(D))); np_+=1
-                if q.get('v'): W.append((fid,sid,None,base64.b64decode(q['v'])))
+                    if z: c.execute('insert into pose(figure_id,source,joints,joint_conf) values(?,?,?,?)',(fid,s,pack(z),store.pack_conf([x[2] for x in z])))
+                if q.get('d'): D=q['d']; c.execute('insert into pose(figure_id,source,joints,facing,parts3d) values(?,?,?,?,?)',(fid,'sam3d_body',pack(q['k']),int(round(np.degrees(np.arctan2(D[1][0],D[1][2]))))%360,store.pack_parts(D))); np_+=1
+                if q.get('v'): W.append((fid,sid,None,store.pack_vec(base64.b64decode(q['v']))))
             c.execute('insert or replace into page_read(page_id,model) values(?,?)',(pid,'cloud 2026-12, SDPose'))
         c.execute('commit')
     except Exception:
         if c.in_transaction: c.execute('rollback')
         raise
     finally: c.close()
-    cast.forget(ids); a=app(); a.executemany('delete from pose3d where figure_id=?',ids); a.executemany('insert or replace into who values(?,?,?,?)',W); a.execute('delete from scan where volume_id=?',(vid,)); a.execute("update import set state='done' where volume_id=? and state in('kept','reading','reading3d')",(vid,)); a.commit(); a.close(); worked(vid,'cloud',o.get('seconds') or 0,(o.get('seconds') or 0)*SECOND,True); cast.group(sid); cast.apply(sid); I=added(); I[os.path.basename(path)]=os.path.getmtime(path); open(DIR+'/added.json','w').write(json.dumps(I)); return len(o['pages']),np_
+    cast.forget(ids); a=app(); a.executemany('delete from pose3d where figure_id=?',ids); a.executemany('insert or replace into who values(?,?,?,?)',W); a.execute('delete from scan where volume_id=?',(vid,)); a.execute("update import set state='done' where volume_id=? and state in('kept','reading','reading3d')",(vid,)); a.commit(); a.close(); worked(vid,'cloud',**ran(o)); finish([vid]); cast.group(sid); cast.apply(sid); I=added(); I[os.path.basename(path)]=os.path.getmtime(path); open(DIR+'/added.json','w').write(json.dumps(I)); return len(o['pages']),np_

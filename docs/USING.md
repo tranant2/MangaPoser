@@ -20,8 +20,10 @@ Not on GitHub, only on the Mac that made them: the databases, `models/`, `librar
 ## The app
 Double-click `start.command`. It opens at http://localhost:8765, and Terminal shows the address for a MacBook on the same Wi-Fi. There is no password: anyone on your home network can open it while it runs.
 
-Two layouts for the same poses, switched at the bottom of the left side: **Wall** (Pinterest style) and **Center** (best match in the middle, the rest spreading outward, smaller and fainter; drag or scroll to look around). Select any picture to find poses like it.
+The chosen picture stands in the middle and the closest poses lie around it, further away the less they match. The wall fills the window and goes on: drag, scroll or zoom out, and more poses come in at the edge while the ones you see stay where they are. **Fit** shows as much as is still readable. Select any picture to find poses like it.
 
+- **Shapes** (left side, below the pages): Circles, Panels, Columns and Hexagons. Selecting one uses it at once and shows its variations beside it. On a phone: the Shape button at the top.
+- **Common poses** (side tab): the poses your library holds most of, with how many there are of each. Select one to start from it. The row at the bottom holds the top ones too; a small library shows seven drawn poses there instead.
 - **Match colors**: dark green 75% and up, green 55%, yellow 35%, grey below. The number compares poses only.
 - **Tune** (side tab): sliders for the ranking: arms, legs, torso and head, facing, page lines or 3D body, character, variety.
 - **Just trying** (first in the Library): a mix of pages from every series, other drawing styles and hard poses, sorted by how well the scan went. Cleared when the app closes. Add your own pictures to `sources/styles/`.
@@ -31,7 +33,8 @@ Two layouts for the same poses, switched at the bottom of the left side: **Wall*
 - **Main characters**: only their poses are kept. The app picks whoever is in at least 3% of a series' poses (nobody is left out until there are 40). Select a face to turn someone on or off; nothing needs scanning again.
 - **Add**: *Just try it* (cleared when the app closes), or *Add to library*, with or without scanning. Each file becomes `library/<series>/Ch. N.cbz` and is checked for copies. Originals are only read.
 - **Check**: *Body fit*: select the parts that are off, once for a little, twice for wrong. *Closer pose*: pick which of two poses is closer. Answers are kept in `app.db`.
-- **Models**: what each model does, its accuracy, memory and speed.
+- **Models**: which computer or card scanned what, how fast and at what cost; *Test this computer*; what each model does, its accuracy, memory and speed.
+- **Scanning** (side tab, or the ring at the bottom left): what the scan does now, Pause, speed and time of day.
 
 On the first start `app/tidy.py` puts every chapter in `library/<series>/Ch. N.cbz` (old names are kept in `results/moved_files.json`) and adds the OpenMantra test manga (CC BY-NC 4.0, credit required; originals move to `sources/open-mantra`).
 Files made by the app: `app.db`, `Removed/` (chapters you removed), `cache/` (safe to delete while the app is closed).
@@ -55,7 +58,7 @@ Saving hand fits, names, actions and favorites only works on the claude.ai versi
 ## Import
 One page for everything that goes in. Choose a folder (one chapter, one series or a whole collection) and `app/collect.py` finds every series and chapter, leaves out what is already in the library and other versions of the same chapter, and shows a plan before adding anything. Clean .cbz files are cloned, so they take almost no extra space. If names look wrong, copy a short question for any AI and paste its answer back.
 
-Then pick where to find the poses: this Mac (free) or a rented Modal graphics card (`app/cloud.py` follows it, `code/cloud_scan.py` runs there). The page shows time and cost first, stops at your dollar limit, and asks before anything is scanned twice. The table `work` in app.db notes where each chapter was scanned and how long it took. Measured on 28 December 2026: 136 pages in 134 seconds, card 89% busy, about $0.83 for 1,000 pages with start-up.
+Then pick where to find the poses: this Mac (free) or a rented Modal graphics card (`app/cloud.py` follows it, `code/cloud_scan.py` runs there). The page shows time and cost first, stops at your dollar limit, and asks before anything is scanned twice. The table `work` in app.db notes which machine scanned each chapter, how long each step took, and its pages, figures and poses; the table `machine` describes the machines. Measured on 28 December 2026: 136 pages in 134 seconds, card 89% busy, about $0.83 for 1,000 pages with start-up.
 
 ### If the Mac crashes, sleeps or loses its connection
 **Cloud scan:** it runs on Modal's side, so it goes on and stops by itself at your limit (or after 24 hours). Open the app again: it reconnects and brings back what was finished meanwhile. The Import page shows how far it is. Closing the app doesn't stop the scan; the Stop button does. While chapters are still being sent, the Mac must stay on.
@@ -68,13 +71,32 @@ Scanning on this Mac waits when less than 4 GB of disk is free or macOS reports 
 
 Send library to the cloud (`code/cloud_send.py`) only uploads, a few chapters at a time, and carries on where it stopped. Estimates learn from every finished chapter: a mean and a standard deviation for each place and speed, and a series with scans of its own gets its own number.
 
-Scanning here can be Full or Quiet, at any time, only while nobody uses the Mac, or at night. Quiet asks macOS to run it on the efficiency cores and rests between poses. `app/gpu.py` tests whether this computer's graphics chip helps, model by model, and `cache/gpu.json` keeps the answer. It stops a model that takes more than 40% of the memory, and only tries the 3D model on Macs with 32 GB or more: on a 16 GB Mac it took 15 GB, and macOS restarted.
+### Speed and time of day
+Open the Scanning tab at the side. Speed is Full or Quiet; when is any time, while you're away (after 5 minutes without mouse or keyboard) or night (23:00 to 7:00). Changes work in the middle of a scan: it finishes the page or pose it is on, saves it, then goes on the new way. Pause keeps the line; Continue picks it up. Quiet asks macOS to run it on the efficiency cores and rests between poses. It waits while a MacBook runs on battery or is too hot.
+
+The Mac is kept awake (`caffeinate -i`) while it scans, at every speed, and while it waits for the night or for you to leave, as long as it has power. It may sleep when paused. A closed lid on battery always puts a MacBook to sleep; the scan goes on when you open it.
+
+### Test this computer
+In Models. It times ten pages, spread over your library, step by step, and says how long the rest would take here and in the cloud. It writes nothing into your library. If there are many 3D bodies it times up to 12 of them and works out the rest. It needs 6 GB of free disk and 4.5 GB of free memory, and doesn't run next to a scan.
+
+It also tests whether the graphics chip helps (`app/gpu.py`), model by model, and `cache/gpu.json` keeps the answer for this computer. It stops a model that takes more than 40% of the memory, and only tries the 3D model on Macs with 32 GB or more: on a 16 GB Mac it took 15 GB, and macOS restarted.
+
+### Moving to another Mac
+1. On the old Mac: start this version of the app once, so its scans are noted under its name. Pause the scan, let a cloud scan finish, then close the app (Ctrl+C in Terminal).
+2. Copy the whole MangaPoser folder, for example with AirDrop or a disk. Keep the old one until the new one works.
+3. On the new Mac: install [uv](https://docs.astral.sh/uv/), delete the hidden folder `.venv` in the copy (Cmd+Shift+. shows it), then double-click `start.command`. It installs what it needs.
+4. Open Models and press *Test this computer*. The new Mac gets a row of its own, and the graphics chip is tested again: the old Mac's answer is never used.
+
+Scan on one Mac at a time. The two copies don't sync, so go on with only one of them.
 
 ## Characters
 CCIP (a model that runs here) decides which figures are the same character. It doesn't know names: you type them, or an AI looks them up from a numbered picture. A name belongs to the character, so new chapters pick it up, and names stay when chapters are scanned again. Figures you move by hand are remembered in the table `pin` in app.db and never changed by the app.
 
-## Center shapes
-Four families with four variations each, all in `app/ui/shapes.js`: Circles (Mixed, Ovals, Sunflower, Orbits), Panels (Slanted, Straight, Action, Focus), Spiral (Shell, Twin, Galaxy, Maze) and Columns (Slanted cuts, Straight, Leaning, Globe).
+## Shapes
+All in `app/ui/shapes.js`: Circles (Mixed), Panels (Slanted, Action, Focus), Columns (Cut, Plain, Leaning) and Hexagons (Even, Big middle, Broken). Each hands out one outline at a time, nearest the middle first, and never moves one again, so the wall can grow without end. The outer edge is made of whole pieces. Only what is near the window is painted, in square blocks like a map, and only those pictures are fetched.
+
+## Common poses
+`app/common.py` looks for the pose with the most others nearly the same as it, takes that group out, and looks again. Nearly the same means: within 0.12 on the 3D distance that search uses (two random poses are about 0.39 apart), mirrored or not, and no visible arm or leg off by more than 45 degrees. Weak fits and close-ups are left out, figures with and without visible legs are counted apart, and a pose that is like no group is in no group. The groups come from a fixed sample of 3,000, then every pose is counted. The answer is kept in `cache/common.json` and counted again, in the background, once the number of poses has changed by a tenth.
 
 ## Trying a bigger model on a rented graphics card
 Uses [Modal](https://modal.com). No Docker needed: `code/gpu_test.py` describes the container and Modal builds it.

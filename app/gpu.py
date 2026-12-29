@@ -32,14 +32,15 @@ def same(f,a,b,box):
     if f=='dwpose_l_384.onnx': return bool(np.median(np.linalg.norm(a-b,axis=1))/(box[3]-box[1])<.01)
     if f=='ccip_model_feat.onnx': return bool(a@b/np.linalg.norm(a)/np.linalg.norm(b)>.995)
     return bool(np.degrees(np.arccos(np.clip((a*b).sum(1),-1,1))).mean()<2)
-def one(f,way,s,limit):
+def one(f,way,s,limit): return watch([sys.executable,os.path.abspath(__file__),'one',f,json.dumps(way),*map(json.dumps,s)],limit)
+def watch(cmd,limit,env=None,top=None,spare=None):
     """watched all the time, and stopped as soon as it takes too much. None: it failed. 'big': it was stopped"""
-    import tempfile; from core import tight; top=memory()*.4; end=time.time()+limit; big=False
+    import tempfile; from core import tight; top=top or memory()*.4; end=time.time()+limit; big=False
     with tempfile.TemporaryFile('w+') as o:
-        P=subprocess.Popen([sys.executable,os.path.abspath(__file__),'one',f,json.dumps(way),*map(json.dumps,s)],stdout=o,stderr=subprocess.DEVNULL)
+        P=subprocess.Popen(cmd,stdout=o,stderr=subprocess.DEVNULL,env=env)
         try:
             while P.poll() is None:
-                time.sleep(.5); big=used(P.pid)>top or shutil.disk_usage(ROOT).free<DISK/2 or bool(tight())
+                time.sleep(.5); big=used(P.pid)>top or shutil.disk_usage(ROOT).free<DISK/2 or bool(tight()) or bool(spare and (spare() or 1e12)<4e8)
                 if big or time.time()>end: break
         finally:
             if P.poll() is None: P.kill(); P.wait()
@@ -51,7 +52,21 @@ def used(pid):
     except Exception: return 0
 def memory():
     try: return os.sysconf('SC_PAGE_SIZE')*os.sysconf('SC_PHYS_PAGES')
-    except (ValueError,OSError): return 8e9
+    except (ValueError,OSError,AttributeError): return 8e9
+def mine(i,only):
+    """the result belongs to one computer. In a library copied from another Mac the old result is set aside, so this one is never given settings that only suit
+    a computer with more memory. i: this computer; only: no other computer is known, so a result without a name is its own"""
+    def get(p):
+        try: return json.load(open(p))
+        except Exception: return None
+    j=get(OUT)
+    if j and (j.get('machine') or(i if only else 'other'))!=i: os.replace(OUT,f"{ROOT}/cache/gpu.{j.get('machine') or 'other'}.json"); shutil.rmtree(ROOT+'/cache/coreml',ignore_errors=True); j=None
+    p=f'{ROOT}/cache/gpu.{i}.json'
+    if not j and os.path.exists(p): os.replace(p,OUT); j=get(OUT)
+    if not j: return
+    for f,x in j.get('models',{}).items():
+        if x.get('use') and memory()/1e9<BIG.get(f,0)*.95 and (x.get('way') or [''])[0]=='CoreMLExecutionProvider': x.update(use=False,way=None,why=f'needs a computer with {BIG[f]} GB of memory')
+    j['machine']=i; json.dump(j,open(OUT+'.part','w')); os.replace(OUT+'.part',OUT)
 def test():
     say=lambda **k:json.dump(k,open(NOW,'w')); W=ways(); s=sample(); R={}
     if not W or not s: json.dump(dict(at=time.strftime('%Y-%m-%d'),models={},none=not W),open(OUT,'w')); return

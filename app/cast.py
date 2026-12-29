@@ -12,6 +12,7 @@ def tables():
       create table if not exists kv(k text primary key,v int);''')
     with app() as a:
         if 'vec' not in [r[1] for r in a.execute('pragma table_info(person)')]: a.execute('alter table person add column vec blob')      # what the character looks like on average, so it is known again even when every chapter is scanned anew
+        store.ready_app(a)
 def bump(a): a.execute("insert into kv values('cast',1) on conflict(k) do update set v=v+1")
 def free():
     global _s; _s=None
@@ -21,9 +22,17 @@ def vec(im,b):
     from PIL import Image
     if _s is None: from models import session; _s=session('ccip_model_feat.onnx')
     h,w=im.shape[:2]; x0,y0,x1,y1=max(0,int(b[0])),max(0,int(b[1])),min(w,int(b[2])),min(h,int(b[3])); c=Image.fromarray(im[y0:y1,x0:x1,::-1]); q=max(c.size); s=Image.new('RGB',(q,q),'white'); s.paste(c,((q-c.size[0])//2,(q-c.size[1])//2)); x=(np.asarray(s.resize((384,384),Image.BICUBIC),np.float32)/255-np.array([.48145466,.4578275,.40821073],np.float32))/np.array([.26862954,.26130258,.27577711],np.float32); v=_s.run(None,{'input':x.transpose(2,0,1)[None]})[0][0]; return v/np.linalg.norm(v)
-def missing(cut,vid=None,n=24):
-    """figures with a pose that nobody has looked at yet"""
-    c=main(); a=app(); H={r[0] for r in a.execute('select figure_id from who')}; a.close(); R=[r for r in c.execute("select f.id,f.x0,f.y0,f.x1,f.y1,p.file,v.series_id sid from figure f join page p on p.id=f.page_id join volume v on v.id=p.volume_id where f.pose_chance>=? and v.file like '%.cbz'"+(' and v.id=?' if vid else '')+' order by p.id',(cut,)+((vid,) if vid else ())) if r['id'] not in H]; c.close(); return R[:n],{r['sid'] for r in R}
+_done=[]
+def missing(cut,vid=None,n=24,sid=None):
+    """figures with a pose that nobody has looked at yet, in one chapter, one series or everywhere"""
+    a=app(); c=main(); w=[(os.path.getmtime(p+x),os.path.getsize(p+x)) if os.path.exists(p+x) else 0 for p in(MAIN,APPDB) for x in('','-wal')]
+    if not vid and not sid and _done==[w]: a.close(); c.close(); return [],set()      # nothing was written since nobody was missing
+    one=' and v.id=?' if vid else ' and v.series_id=?' if sid else ''; I=[r[0] for r in c.execute("select f.id from volume v cross join page p on p.volume_id=v.id cross join figure f on f.page_id=p.id where f.pose_chance>=? and v.file like '%.cbz'"+one+' order by p.id,f.id',(cut,)+((vid or sid,) if one else ()))]
+    if one: H={r[0] for k in range(0,len(I),900) for r in a.execute(f"select figure_id from who where figure_id in({','.join(map(str,I[k:k+900]))})")}
+    else: H={r[0] for r in a.execute('select figure_id from who')}
+    M=[i for i in I if i not in H]; Q="from figure f join page p on p.id=f.page_id join volume v on v.id=p.volume_id where f.id in(%s)"; R=[c.execute("select f.id,f.x0,f.y0,f.x1,f.y1,p.file,v.series_id sid "+Q%i).fetchone() for i in M[:n]]; S={r[0] for k in range(0,len(M),900) for r in c.execute('select distinct v.series_id '+Q%','.join(map(str,M[k:k+900])))}; a.close(); c.close()
+    if not one: _done[:]=[] if M else [w]
+    return R,S
 def learn(R):
     from models import imread; L=(None,None); O=[]
     for r in R:
@@ -32,42 +41,52 @@ def learn(R):
             except Exception: L=(r['file'],None)
         try: v=vec(L[1],[r['x0'],r['y0'],r['x1'],r['y1']])
         except Exception: v=np.zeros(768)
-        O.append((r['id'],r['sid'],None,np.asarray(v,np.float16).tobytes()))
+        O.append((r['id'],r['sid'],None,store.pack_vec(v)))
     a=app(); a.executemany('insert or replace into who values(?,?,?,?)',O); a.commit(); a.close()
 def group(sid):
-    """put new figures with a known character, and make new characters from the rest"""
-    a=app(); R=a.execute('select figure_id,person,vec from who where series_id=? order by figure_id',(sid,)).fetchall()
-    if len(R)<ENOUGH: a.close(); return
-    I=[r[0] for r in R]; U=np.array([np.frombuffer(r[2],np.float16) for r in R],np.float32); ok=np.abs(U).sum(1)>0; W=np.array([r[1] or 0 for r in R]); Q=a.execute('select * from person where series_id=?',(sid,)).fetchall(); K={r['id']:r['keep'] for r in Q}; NM={r['id']:(r['name'] or '').strip().lower() for r in Q}; OLD={r['id']:np.frombuffer(r['vec'],np.float16).astype(np.float32) for r in Q if r['vec']}; W[~np.isin(W,list(K) or [-1])]=0
-    at={i:k for k,i in enumerate(I)}; PIN={at[r[0]]:r[1] for r in a.execute('select * from pin') if r[0] in at and (r[1]==0 or r[1] in K)}; fixed=np.zeros(len(I),bool)
+    """put new figures with a known character, and make new characters from the rest. The thinking happens without holding up other writers.
+    If somebody changed a character in the meantime, it starts again"""
+    for hold in(False,False,True):
+        a=app()
+        if hold: a.execute('begin immediate')
+        try:
+            if _group(a,sid,hold): return
+        finally: a.close()
+def _group(a,sid,hold):
+    now=lambda:[[tuple(r) for r in a.execute(q,v)] for q,v in(('select figure_id,person from who where series_id=? order by 1',(sid,)),('select id,name,keep from person where series_id=? order by 1',(sid,)),('select max(id) from person',()),('select * from pin order by 1',()))]
+    before=now(); R=a.execute('select figure_id,person,vec from who where series_id=? order by figure_id',(sid,)).fetchall()
+    if len(R)<ENOUGH: return True
+    I=[r[0] for r in R]; U=store.vecs([r[2] for r in R]); ok=np.abs(U).sum(1)>0; W=np.array([r[1] or 0 for r in R]); was=W.copy(); Q=a.execute('select * from person where series_id=?',(sid,)).fetchall(); K={r['id']:r['keep'] for r in Q}; NM={r['id']:(r['name'] or '').strip().lower() for r in Q}; OLD={r['id']:np.frombuffer(r['vec'],np.float16).astype(np.float32) for r in Q if r['vec']}; W[~np.isin(W,list(K) or [-1])]=0; gone=[]; made=[]
+    at={i:k for k,i in enumerate(I)}; PIN={at[r[0]]:r[1] for r in before[3] if r[0] in at and (r[1]==0 or r[1] in K)}; fixed=np.zeros(len(I),bool)
     for k,p in PIN.items(): W[k]=p; fixed[k]=True      # you said who this is, and that is never changed
     ok=ok&~(fixed&(W==0)); mean=lambda p:U[W==p].mean(0) if (W==p).any() else OLD[p]
     def join(t):
         P=sorted(set(W[W>0])|{p for p in OLD if p in K}); free=np.where((W==0)&ok)[0]
         if P and len(free): d=1-U[free]@np.array([mean(p) for p in P]).T; k=d.argmin(1); g=d[np.arange(len(free)),k]<t; W[free[g]]=np.array(P)[k[g]]
-    join(NEAR); rest=np.where((W==0)&ok)[0][-3000:]
+    join(NEAR); rest=np.where((W==0)&ok)[0][-3000:]; top=before[2][0][0] or 0
     if len(rest)>=LEAST:
         from scipy.cluster.hierarchy import linkage,fcluster; from scipy.spatial.distance import pdist
         g=fcluster(linkage(pdist(U[rest],'cosine'),'average'),NEAR,'distance')
         for q in set(g):
             m=rest[g==q]
-            if len(m)>=LEAST: p=a.execute('insert into person(series_id) values(?)',(sid,)).lastrowid; K[p]=None; NM[p]=''; W[m]=p
+            if len(m)>=LEAST: top+=1; p=top; made.append(p); K[p]=None; NM[p]=''; W[m]=p
+    mid={p:U[W==p].mean(0) for p in set(W[W>0])}
     while True:      # two groups that turned out to be one person
-        P=sorted(set(W[W>0])); M=np.array([U[W==p].mean(0) for p in P]); D=1-M@M.T if P else np.zeros((0,0)); np.fill_diagonal(D,9)
-        for i in range(len(P)):
-            for j in range(len(P)):
-                if i==j: continue
-                x,y=P[i],P[j]
-                if NM[x] and NM[x]==NM[y]: D[i,j]=-1      # the same name twice is one character
-                elif NM[x] and NM[y] or K[x] is not None and K[y] is not None: D[i,j]=9      # two names, or two you decided on, stay two
+        P=sorted(set(W[W>0])); M=np.array([mid[p] for p in P]); D=1-M@M.T if P else np.zeros((0,0)); np.fill_diagonal(D,9)
+        if P: nm=np.array([NM[p] for p in P]); has=nm!=''; dec=np.array([K[p] is not None for p in P]); one=has[:,None]&(nm[:,None]==nm); two=has[:,None]&has|dec[:,None]&dec; D[one]=-1; D[two&~one]=9; np.fill_diagonal(D,9)      # the same name twice is one character; two names, or two you decided on, stay two
         if not D.size or D.min()>NEAR*.95: break
-        i,j=np.unravel_index(D.argmin(),D.shape); w=lambda p:(bool(NM[p]),K[p] is not None,(W==p).sum()); i,j=(i,j) if w(P[i])>=w(P[j]) else (j,i); W[W==P[j]]=P[i]; a.execute('update pin set person=? where person=?',(int(P[i]),int(P[j]))); a.execute('delete from person where id=?',(int(P[j]),))
-    join(JOIN); a.executemany('update person set vec=? where id=?',[(mean(p).astype(np.float16).tobytes(),int(p)) for p in set(W[W>0])]); a.executemany('update who set person=? where figure_id=?',[(int(w) or None,i) for w,i in zip(W,I)])
-    c=main(); N={r[0]:r[1] for r in c.execute('select f.id,h.name from figure f join character h on h.id=f.character_id where h.series_id=?',(sid,))}; c.close(); from collections import Counter; taken={r[0] for r in a.execute('select name from person where series_id=? and name is not null',(sid,))}
-    for p in sorted(set(W[W>0]),key=lambda p:-(W==p).sum()):
+        i,j=np.unravel_index(D.argmin(),D.shape); w=lambda p:(bool(NM[p]),K[p] is not None,(W==p).sum()); i,j=(i,j) if w(P[i])>=w(P[j]) else (j,i); W[W==P[j]]=P[i]; mid[P[i]]=U[W==P[i]].mean(0); gone.append((int(P[i]),int(P[j])))
+    join(JOIN); live=set(W[W>0]); look=[(mean(p).astype(np.float16).tobytes(),int(p)) for p in live]
+    c=main(); N={r[0]:r[1] for r in c.execute('select f.id,h.name from figure f join character h on h.id=f.character_id where h.series_id=?',(sid,))}; c.close(); from collections import Counter; dead={q for _,q in gone}; taken={r['name'] for r in Q if r['name'] is not None and r['id'] not in dead}; named=[]
+    for p in sorted(live,key=lambda p:-(W==p).sum()):
         z=Counter(N[i] for i,w in zip(I,W) if w==p and i in N).most_common(1)
-        if z and z[0][1]>=2 and z[0][0] not in taken: a.execute('update person set name=? where id=? and name is null',(z[0][0],int(p))); taken.add(z[0][0])
-    bump(a); a.commit(); a.close()
+        if z and z[0][1]>=2 and z[0][0] not in taken: named.append((z[0][0],int(p))); taken.add(z[0][0])
+    if not hold:
+        a.execute('begin immediate')
+        if now()!=before: a.rollback(); return False
+    a.executemany('insert into person(id,series_id) values(?,?)',[(p,sid) for p in made if p not in dead])
+    for x,y in gone: a.execute('update pin set person=? where person=?',(x,y)); a.execute('delete from person where id=?',(y,))
+    a.executemany('update person set vec=? where id=? and vec is not ?',[(v,p,v) for v,p in look]); a.executemany('update who set person=? where figure_id=?',[(int(w) or None,i) for w,i,o in zip(W,I,was) if w!=o]); a.executemany('update person set name=? where id=? and name is null',named); bump(a); a.commit(); return True
 def people(sid):
     a=app(); tot=a.execute('select count(*) from who where series_id=?',(sid,)).fetchone()[0]; R=a.execute('select p.id,p.name,p.keep,count(w.figure_id) n from person p join who w on w.person=p.id where p.series_id=? group by 1 order by n desc,p.id',(sid,)).fetchall(); a.close(); return tot,[dict(id=r['id'],name=r['name'],n=r['n'],keep=bool(r['keep']) if r['keep'] is not None else tot<SURE or r['n']>=max(LEAST,SHARE*tot),auto=r['keep'] is None) for r in R]
 def apply(sid):
@@ -82,12 +101,12 @@ def apply(sid):
         elif k and F[i][0]<0: back.append(i)
     mv=[i for i in out if i not in eye]
     for i in mv:
-        for r in c.execute("select * from pose where figure_id=? and source in('dwpose_l','sdpose','sam3d_body')",(i,)).fetchall(): d=dict(r); d.pop('id'); a.execute('insert or replace into aside values(?,?,?)',(i,r['source'],json.dumps(d)))
-        for r in a.execute('select * from pose3d where figure_id=?',(i,)).fetchall(): a.execute('insert or replace into aside values(?,?,?)',(i,'sam3d_body',json.dumps(dict(r,source='sam3d_body')))); a.execute('delete from pose3d where figure_id=?',(i,))
+        for r in c.execute("select * from pose where figure_id=? and source in('dwpose_l','sdpose','sam3d_body')",(i,)).fetchall(): d=dict(r); d.pop('id'); a.execute('insert or replace into aside values(?,?,?)',(i,r['source'],store.pack_row(d)))
+        for r in a.execute('select * from pose3d where figure_id=?',(i,)).fetchall(): a.execute('insert or replace into aside values(?,?,?)',(i,'sam3d_body',store.pack_row(r))); a.execute('delete from pose3d where figure_id=?',(i,))
     a.commit()      # saved outside first, so a crash in between can't lose anything
     c.executemany("delete from pose where figure_id=? and source in('dwpose_l','sdpose','sam3d_body')",[(i,) for i in mv])
     for i in back:
-        for r in a.execute('select row from aside where figure_id=?',(i,)).fetchall(): d=json.loads(r[0]); c.execute(f"insert or ignore into pose({','.join(d)}) values({','.join('?'*len(d))})",list(d.values()))
+        for r in a.execute('select row,source from aside where figure_id=?',(i,)).fetchall(): d=store.row(i,r[1],r[0]); c.execute(f"insert or ignore into pose({','.join(d)}) values({','.join('?'*len(d))})",list(d.values()))
     c.executemany('update figure set pose_chance=-abs(pose_chance) where id=?',[(i,) for i in out]); c.executemany('update figure set pose_chance=abs(pose_chance) where id=?',[(i,) for i in back]); c.commit(); c.close(); a.executemany('delete from aside where figure_id=?',[(i,) for i in back]); bump(a); a.commit(); a.close(); return len(out),len(back)
 def forget(ids):
     a=app(); [a.executemany(f'delete from {t} where figure_id=?',ids) for t in('who','aside')]; a.commit(); a.close()
@@ -102,7 +121,7 @@ def members(pid):
     """one character's figures, the least certain first, so a wrong one is easy to spot. sure: how much it looks like the rest, 0 to 100"""
     a=app(); R=a.execute('select w.figure_id,w.vec,exists(select 1 from pin x where x.figure_id=w.figure_id) pin from who w where person=? order by figure_id',(pid,)).fetchall(); a.close()
     if not R: return []
-    U=np.array([np.frombuffer(r['vec'],np.float16) for r in R],np.float32); m=U.mean(0); m/=max(np.linalg.norm(m),1e-6); s=U@m; return sorted((dict(id=r['figure_id'],sure=int(np.clip(round(100*(1-(1-x)/JOIN/1.15)),0,100)),pin=bool(r['pin'])) for r,x in zip(R,s)),key=lambda d:(d['pin'],d['sure']))
+    U=store.vecs([r['vec'] for r in R]); m=U.mean(0); m/=max(np.linalg.norm(m),1e-6); s=U@m; return sorted((dict(id=r['figure_id'],sure=int(np.clip(round(100*(1-(1-x)/JOIN/1.15)),0,100)),pin=bool(r['pin'])) for r,x in zip(R,s)),key=lambda d:(d['pin'],d['sure']))
 def move(ids,to):
     """to: a character's id, or 0 for nobody in particular. Remembered for good"""
     a=app(); a.executemany('insert or replace into pin values(?,?)',[(i,to) for i in ids]); a.executemany('update who set person=? where figure_id=?',[(to or None,i) for i in ids]); a.commit(); a.close()

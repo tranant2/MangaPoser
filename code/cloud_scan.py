@@ -1,16 +1,38 @@
 """Scan chapters on a rented Modal graphics card and bring the results back. The app's Cloud page runs this for you; by hand:
-    uv run --no-sync --with modal modal run --detach --env manga-gpu code/cloud_scan.py --only "Cardcaptor" --chapters 3 --cap 1
+    uv run --no-sync --with modal modal run --detach --env manga-gpu code/cloud_scan.py::main --only "Cardcaptor" --chapters 3 --cap 1
 It sends the chosen chapters (once), scans them, and saves one small file for each in cache/cloud/. The app then imports those.
 The scan runs on Modal's side (see batch below). If this Mac stops, code/cloud_follow.py reconnects to it.
 --cap is dollars: when the card time used reaches it, no more chapters are started. Finished chapters are never paid for twice."""
 import os,sys,json,modal
 MODELS={'manga_detector_m.onnx':('deepghs/manga109_yolo','v2023.12.07_m_yv11/model.onnx'),'dwpose_l_384.onnx':('yzd-v/DWPose','dw-ll_ucoco_384.onnx'),'ccip_model_feat.onnx':('deepghs/ccip_onnx','ccip-caformer-24-randaug-pruned/model_feat.onnx'),'anime_person.onnx':('deepghs/anime_person_detection','person_detect_v1.3_s/model.onnx'),'sam3d_body.onnx':('gok11/sam-3d-body-onnx','sam-3d-body-vith-body.onnx')}
 SD,REV='teemosliang/SDPose-Body','5a34e0c7df4c8ea5fc8774c5f2ae4229e962238c'; VOL='manga-library'; RATE=dict(L40S=.000553,A10=.000275); CARD='L40S'; EXTRA=4*.0000131+24*.00000222; FORMAT=1
+def split(src,out):
+    """SAM 3D Body in two files with the same weights: 'eyes' (most of the work, in half precision, twice as fast) and 'body' (thousands of small steps).
+    Two figures can then be under way at once. Bodies come out within 1 to 2 mm of the single file"""
+    import onnx,numpy as np; from onnx import numpy_helper as H,helper as h
+    m=onnx.load(src); g=m.graph; I={i.name:i for i in g.initializer}; P={o:n for n in g.node for o in n.output}; F='view_37'
+    def back(outs,stop):
+        need=set(); todo=list(outs)
+        while todo:
+            x=todo.pop(); n=P.get(x)
+            if x in stop or n is None or id(n) in need: continue
+            need.add(id(n)); todo+=[i for i in n.input if i]
+        return [n for n in g.node if id(n) in need]
+    def save(N,inp,outp,f): use={i for n in N for i in n.input}; M=h.make_model(h.make_graph(N,'g',inp,outp,[I[k] for k in I if k in use]),opset_imports=m.opset_import); M.ir_version=m.ir_version; onnx.save(M,out+'/'+f,save_as_external_data=True,location=f+'.data')
+    shape=lambda t:h.make_tensor_value_info(F,t,[1,1280,32,24]); N=back([o.name for o in g.output],{F}); use={x for n in N for x in n.input}; save(N,[shape(1)]+[i for i in g.input if i.name in use],list(g.output),'sam3d_part2.onnx')
+    N=back([F],set()); half=lambda t:H.from_array(np.clip(H.to_array(t),-65504,65504).astype(np.float16),t.name)
+    for k in {i for n in N for i in n.input if i in I and I[i].data_type==1}: I[k]=half(I[k])
+    for n in N:
+        for a in n.attribute:
+            if n.op_type=='Cast' and a.name=='to' and a.i==1: a.i=10
+            if a.name=='value' and a.t.data_type==1: a.t.CopyFrom(half(a.t))
+    save(N,[h.make_tensor_value_info('image',10,[1,3,512,512])],[shape(10)],'sam3d_part1.onnx'); os.remove(src)
 def fetch():
     import os,shutil; from huggingface_hub import hf_hub_download as g,snapshot_download as s; os.makedirs('/m',exist_ok=True)
     for n,(r,f) in MODELS.items(): shutil.copy(g(r,f),'/m/'+n)
+    split('/m/sam3d_body.onnx','/m')
     s(SD,revision=REV,allow_patterns=['*.json','*.txt','*.safetensors'])
-image=modal.Image.debian_slim(python_version='3.11').pip_install('torch==2.7.1','diffusers==0.35.1','transformers==4.56.2','accelerate==1.10.1','huggingface_hub==0.35.3','numpy<2.3','pillow','opencv-python-headless>=4.10,<5','onnxruntime-gpu==1.22.0').run_function(fetch)
+image=modal.Image.debian_slim(python_version='3.11').pip_install('torch==2.7.1','diffusers==0.35.1','transformers==4.56.2','accelerate==1.10.1','huggingface_hub==0.35.3','numpy<2.3','pillow','opencv-python-headless>=4.10,<5','onnxruntime-gpu==1.22.0','onnx==1.18.0').run_function(fetch)
 vol=modal.Volume.from_name(VOL,create_if_missing=True)
 class SDPose:
     """T. S. Liang and others, 2025, MIT. A crop goes in at 768 x 1024, 17 joints come out, read once as it is and once mirrored"""
@@ -38,6 +60,11 @@ class SDPose:
                     for n in range(17): u,v=X[a][n],Y[a][n]; y0,x0=max(0,v-6),max(0,u-6); w=np.clip(h[a,n,y0:v+7,x0:u+7],0,None)**2; yy,xx=np.mgrid[y0:y0+w.shape[0],x0:x0+w.shape[1]]; t=w.sum()+1e-9; P.append([((w*xx).sum()/t*(W-1)/(hw-1)-W/2)/k+cx,((w*yy).sum()/t*(H-1)/(hh-1)-H/2)/k+cy,p[a][n]])
                     out.append(np.array(P))
         return out
+class Body:
+    """the two halves of SAM 3D Body on the card. eyes() and body() are called from different threads"""
+    def __init__(s,M,n=2): s.M=M.SAM3D; s.e=M.session('sam3d_part1.onnx'); s.b=[M.session('sam3d_part2.onnx') for _ in range(n)]; s.need={i.name for i in s.b[0].get_inputs()}
+    def eyes(s,im,b): import numpy as np; q=s.M.frame(im,b); f=s.e.run(None,{'image':q['image'].astype(np.float16)})[0]; return {'view_37':f.astype(np.float32),**{k:v for k,v in q.items() if k in s.need}}
+    def body(s,i,q): k2,k3=s.b[i].run(['keypoints_2d','keypoints_3d'],q); return s.M.joints(k2[0]),s.M.dirs(k3[0])
 def key(f): import hashlib; return hashlib.sha1(f.encode()).hexdigest()[:16]
 S_={}
 class Meter:
@@ -57,7 +84,7 @@ def scan(files,again=False,sent=0,batch=8):
     try: ort.preload_dlls()
     except Exception: pass
     if cold:
-        import models as M; S_.update(meter=Meter(),M=M,det=M.FigureFinder(),dw=M.DWPose(),sam=M.SAM3D(),cc=ort.InferenceSession('/m/ccip_model_feat.onnx',providers=M.PROV),sd=SDPose(),cfg=json.load(open('/v/code/final_model.json'))['has_pose'])
+        import models as M; S_.update(meter=Meter(),M=M,det=M.FigureFinder(),dw=M.DWPose(),sam=Body(M),cc=ort.InferenceSession('/m/ccip_model_feat.onnx',providers=M.PROV),sd=SDPose(),cfg=json.load(open('/v/code/final_model.json'))['has_pose'])
     M=S_['M']; g=S_['cfg']; load=time.time()-t0; done=[]
     def pose_chance(q,b,faces):      # the same check as code/final_model.py
         f=[x for x in faces if x[0]>=b[0]-10 and x[2]<=b[2]+10 and x[1]>=b[1]-10 and x[3]<=b[3]+10]; fh=max([(x[3]-x[1])/(b[3]-b[1]) for x in f],default=0); ins=[float((q[i,0]>b[0]-5)&(q[i,0]<b[2]+5)&(q[i,1]>b[1]-5)&(q[i,1]<b[3]+5)) for i in(1,4)]; v=np.array([*q[:,2],fh,*ins]); return float(1/(1+np.exp(-(((v-np.array(g['mean']))/np.array(g['sd']))@np.array(g['w'])+g['b']))))
@@ -67,7 +94,7 @@ def scan(files,again=False,sent=0,batch=8):
     for f in files:
         out=f'/v/results/{key(f)}.json.gz'
         if os.path.exists(out) and not again: done.append(dict(file=f,had=True)); continue
-        t=time.time(); T=dict(find=0.,joints=0.,body=0.); bad=[]; z=zipfile.ZipFile('/v/'+f); N=[m for m in sorted(z.namelist()) if m.lower().endswith(('.webp','.jpg','.jpeg','.png'))]; raw=[z.read(m) for m in N]; P=[None]*len(N); Q1,Q2=queue.Queue(48),queue.Queue()
+        t=time.time(); T=dict(find=0.,joints=0.,eyes=0.,body=0.); bad=[]; z=zipfile.ZipFile('/v/'+f); N=[m for m in sorted(z.namelist()) if m.lower().endswith(('.webp','.jpg','.jpeg','.png'))]; raw=[z.read(m) for m in N]; P=[None]*len(N); Q1,Q2,Q3=queue.Queue(48),queue.Queue(),queue.Queue(8)
         def finder():
             try:
                 with ThreadPoolExecutor(3) as ex:
@@ -84,11 +111,18 @@ def scan(files,again=False,sent=0,batch=8):
                         for q in W: Q2.put((im,q)); Q1.put((im,q))
             except BaseException as e: bad.append(e)
             finally: Q1.put(None); Q2.put(None)
-        def body():
+        def eyes():
             try:
-                while (x:=Q2.get()): a=time.time(); j,D=S_['sam'](x[0],x[1]['b']); x[1]['k']=np.round(j,1).tolist(); x[1]['d']=np.round(D,3).tolist(); T['body']+=time.time()-a
+                while (x:=Q2.get()): a=time.time(); Q3.put((x[1],S_['sam'].eyes(x[0],x[1]['b']))); T['eyes']+=time.time()-a
             except BaseException as e: bad.append(e)
-        H=[threading.Thread(target=k) for k in(finder,body)]; [h.start() for h in H]; more=True
+            finally: [Q3.put(None) for _ in S_['sam'].b]
+        def body(i):
+            try:
+                while (x:=Q3.get()): a=time.time(); j,D=S_['sam'].body(i,x[1]); x[0]['k']=np.round(j,1).tolist(); x[0]['d']=np.round(D,3).tolist(); T['body']+=(time.time()-a)/len(S_['sam'].b)
+            except BaseException as e:
+                bad.append(e)
+                while Q3.get(): pass
+        H=[threading.Thread(target=k) for k in(finder,eyes)]+[threading.Thread(target=body,args=(i,)) for i in range(len(S_['sam'].b))]; [h.start() for h in H]; more=True
         while more:
             W=[]
             while len(W)<batch:
@@ -101,7 +135,7 @@ def scan(files,again=False,sent=0,batch=8):
                 T['joints']+=time.time()-a
         [h.join() for h in H]
         if bad: raise bad[0]
-        nf=sum('sd' in q for p in P for q in p.get('figs',[])); s=time.time()-t; o=dict(format=FORMAT,file=f,models='final 2026-12 + SDPose',pages=P,seconds=round(s,1)); gzip.open(out+'.part','wt').write(json.dumps(o,separators=(',',':'))); os.replace(out+'.part',out); vol.commit(); done.append(dict(file=f,pages=len(P),poses=nf,seconds=round(s,1),**{k:round(v,1) for k,v in T.items()},**S_['meter'].between(t,t+s))); print(json.dumps(done[-1]),flush=True)
+        nf=sum('sd' in q for p in P for q in p.get('figs',[])); s=time.time()-t; o=dict(format=FORMAT,file=f,models='final 2026-12 + SDPose',fit=2,provider='Modal',card=CARD,steps={k:round(T[k]+(T['eyes'] if k=='body' else 0),1) for k in('find','joints','body')},pages=P,seconds=round(s,1)); gzip.open(out+'.part','wt').write(json.dumps(o,separators=(',',':'))); os.replace(out+'.part',out); vol.commit(); done.append(dict(file=f,pages=len(P),poses=nf,seconds=round(s,1),**{k:round(v,1) for k,v in T.items()},**S_['meter'].between(t,t+s))); print(json.dumps(done[-1]),flush=True)
     return dict(load=round(load,1) if cold else 0,wait=round(t0-sent,1) if sent else 0,at=t0,total=round(time.time()-t0,1),chapters=done)
 app=modal.App('manga-scan',image=image)
 @app.function(gpu=CARD,cpu=4,memory=24576,volumes={'/v':vol},timeout=86400,max_containers=1,retries=0,scaledown_window=20,restrict_modal_access=True)
@@ -126,6 +160,43 @@ def batch(job,files,cap,redo,sent=0):
         keep(now=f)
         if row>=3: keep(end='failed'); return 'failed'      # not one bad chapter, but something broken: stop paying
     keep(end='done'); return 'done'
+@app.function(gpu=CARD,cpu=4,memory=24576,volumes={'/v':vol},timeout=3600,max_containers=1,retries=0,scaledown_window=2,restrict_modal_access=True)
+def bodies(cap):
+    """fits the 3D bodies of already scanned chapters again, with the newer camera. Everything else in the results stays as it was. Safe to stop and repeat"""
+    import time,glob,gzip,io,queue,threading,zipfile,numpy as np; from concurrent.futures import ThreadPoolExecutor
+    t0=time.time(); os.environ.update(MANGA_GPU='1',MANGA_MODELS='/m',MANGA_ROOT='/v'); sys.path.insert(0,'/v/code'); import torch,cv2,onnxruntime as ort; ort.set_default_logger_severity(3)
+    try: ort.preload_dlls()
+    except Exception: pass
+    import models as M; sam=Body(M); n=c=0; rate=RATE[CARD]+EXTRA; end='done'; pool=ThreadPoolExecutor(4)
+    for p in sorted(glob.glob('/v/results/*.json.gz')):
+        o=json.load(gzip.open(p,'rt'))
+        if o.get('fit',1)>=2: continue
+        if (time.time()-t0+20)*rate>=cap: end='cap'; break
+        z=zipfile.ZipFile(io.BytesIO(open('/v/'+o['file'],'rb').read())); B=queue.Queue(8); bad=[]; W=[(q,[f for f in q.get('figs',[]) if f.get('d')]) for q in o['pages']]
+        W=[(f,pool.submit(lambda b:cv2.imdecode(np.frombuffer(b,np.uint8),cv2.IMREAD_COLOR),z.read(q['name']))) for q,f in W if f]
+        def eyes():
+            try:
+                for f,im in W:
+                    im=im.result()
+                    for q in f: B.put((q,sam.eyes(im,q['b'])))
+            except BaseException as e: bad.append(e)
+            finally: [B.put(None) for _ in sam.b]
+        def body(i):
+            try:
+                while (x:=B.get()): j,D=sam.body(i,x[1]); x[0]['k']=np.round(j,1).tolist(); x[0]['d']=np.round(D,3).tolist()
+            except BaseException as e:
+                bad.append(e)
+                while B.get(): pass
+        H=[threading.Thread(target=eyes)]+[threading.Thread(target=body,args=(i,)) for i in range(len(sam.b))]; [h.start() for h in H]; [h.join() for h in H]
+        if bad: print('skipped',o['file'],repr(bad[0]),flush=True); continue
+        o.update(fit=2,refit=True); gzip.open(p+'.part','wt').write(json.dumps(o,separators=(',',':'))); os.replace(p+'.part',p); vol.commit(); c+=1; n+=sum(len(f) for f,_ in W); print(json.dumps(dict(file=o['file'],n=n,spent=round((time.time()-t0)*rate,3))),flush=True)
+    return dict(end=end,chapters=c,poses=n,seconds=round(time.time()-t0),spent=round((time.time()-t0+20)*rate,3))
+@app.local_entrypoint()
+def refit(cap:float=.5):
+    """modal run code/cloud_scan.py::refit      then start MangaPoser: it brings the new bodies in"""
+    r=os.path.dirname(os.path.dirname(os.path.abspath(__file__))); sys.path.insert(0,r+'/code'); import cloud_follow as F,glob
+    with vol.batch_upload(force=True) as b: [b.put_file(f'{r}/code/{x}','/code/'+x) for x in('models.py','final_model.json')]
+    print(bodies.remote(cap)); L=[json.load(__import__('gzip').open(p,'rt'))['file'] for p in glob.glob(F.DIR+'/*.json.gz')]; [F.bring(vol,f) for f in L]; print('brought back',len(L))
 @app.local_entrypoint()
 def main(only='',chapters:int=0,cap:float=1.,files='',again:bool=False):
     """files: a text file with one path a line (the app writes it). Prints one JSON line for every step, which the app reads"""

@@ -78,12 +78,14 @@ class SAM3D:
     """SAM 3D Body (Meta, CVPR 2026; ViT-H, ONNX by gok11, SAM License): one crop -> full 3D body. Returns 13 joints on the page and 11 part directions in 3D (x right, y down, z toward the reader)."""
     def __init__(s):
         o=ort.SessionOptions(); calm(o); o.enable_cpu_mem_arena=False; o.enable_mem_pattern=False; s.s=open_('sam3d_body.onnx',o,disabled_optimizers=['ConstantFolding'])   # keeps the weights half-size: 4 GB of memory is enough
-    def run(s,im,b,flip=False):
-        H,W=im.shape[:2]
-        if flip: im=im[:,::-1].copy(); b=[W-b[2],b[1],W-b[0],b[3]]
-        cx,cy=(b[0]+b[2])/2,(b[1]+b[3])/2; w,h=(b[2]-b[0])*1.25,(b[3]-b[1])*1.25; z=max(w,h); k=512/z; A=np.float32([[k,0,256-k*cx],[0,k,256-k*cy]]); f=float(np.hypot(W,H))
+    @staticmethod
+    def frame(im,b):
+        """what the model gets: the figure in a 512 square (it looks at the middle 3:4 of it), and a camera that points at the figure.
+        Meta points it at the middle of the page, which is right for photos. Every manga panel has a camera of its own: tested on 310 figures from 48 series"""
+        H,W=im.shape[:2]; cx,cy=(b[0]+b[2])/2,(b[1]+b[3])/2; z=max((b[2]-b[0])/.75,b[3]-b[1])*1.1; k=512/z; A=np.float32([[k,0,256-k*cx],[0,k,256-k*cy]]); f=float(np.hypot(W,H)); F=lambda a:np.asarray(a,np.float32)
         c=cv2.warpAffine(im,A,(512,512),flags=cv2.INTER_AREA if k<1 else cv2.INTER_LINEAR)[:,:,::-1].astype(np.float32)/255.
-        F=lambda a:np.asarray(a,np.float32); k2,k3=s.s.run(['keypoints_2d','keypoints_3d'],{'image':F(c.transpose(2,0,1)[None]),'bbox_center':F([[cx,cy]]),'bbox_scale':F([[z,z]]),'affine':A[None],'image_size':F([[W,H]]),'camera':F([[f,0,W/2],[0,f,H/2],[0,0,1]])}); return k2[0],k3[0]
+        return dict(image=c.transpose(2,0,1)[None],bbox_center=F([[cx,cy]]),bbox_scale=F([[z,z]]),affine=A[None],image_size=F([[W,H]]),camera=F([[f,0,cx],[0,f,cy],[0,0,1]]))
+    def run(s,im,b): k2,k3=s.s.run(['keypoints_2d','keypoints_3d'],s.frame(im,b)); return k2[0],k3[0]
     @staticmethod
     def joints(k): return np.vstack([k[:5].mean(0),k[[6,8,41,5,7,62,10,12,14,9,11,13]]])
     @staticmethod

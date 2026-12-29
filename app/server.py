@@ -1,7 +1,7 @@
 """Manga pose finder, on this Mac. Double-click start.command, or:
     uv run --no-sync --with pypdfium2 python app/server.py
 It also answers other devices on your home network, at the address it prints."""
-import argparse,glob,mimetypes,random,shutil,socket,signal,webbrowser,urllib.parse as U; from http.server import ThreadingHTTPServer,BaseHTTPRequestHandler; from core import *; import importer as I,tidy,cast,cloud,collect
+import argparse,glob,mimetypes,random,shutil,socket,signal,webbrowser,urllib.parse as U; from http.server import ThreadingHTTPServer,BaseHTTPRequestHandler; from core import *; import importer as I,tidy,cast,cloud,collect,machine,common
 A=argparse.ArgumentParser(); A.add_argument('--port',type=int,default=8765); A.add_argument('--no-open',action='store_true'); A=A.parse_args(); STAGE=CACHE+'/import'; W=None; WL=threading.Lock()
 def worker():
     """make sure the reader is running when there is something to read"""
@@ -10,15 +10,18 @@ def worker():
         if W is None or W.poll() is not None: 
             q=pace()['pace']=='quiet'; e=dict(os.environ,MANGA_PACE='quiet' if q else 'full'); N=os.cpu_count() or 4
             if q: e['MANGA_THREADS']=str(max(1,min(4,N//2)))
-            W=subprocess.Popen((['/usr/sbin/taskpolicy','-b'] if q and sys.platform=='darwin' and os.path.exists('/usr/sbin/taskpolicy') else [])+[sys.executable,HERE+'/worker.py'],stdin=subprocess.DEVNULL,env=e)      # quiet: the Mac runs it on its small, cool cores
-            if sys.platform=='darwin': subprocess.Popen(['caffeinate','-i','-w',str(W.pid)],stdin=subprocess.DEVNULL)      # keep the Mac awake while scanning
+            W=subprocess.Popen(([machine.tool('taskpolicy'),'-b'] if q and sys.platform=='darwin' and machine.tool('taskpolicy') else [])+[sys.executable,HERE+'/worker.py'],stdin=subprocess.DEVNULL,env=e)      # quiet: the Mac runs it on its small, cool cores
+            W.quiet=q
+def setpace(**k):
+    """the scan settings. Written in one go, because the reader looks at them all the time"""
+    p={**pace(),**k}; f=CACHE+'/pace.json'; t=f+str(threading.get_ident()); json.dump(p,open(t,'w')); os.replace(t,f); return p
 def scanall(on):
     """put every chapter that isn't finished in line, or clear the line"""
     if other_reader(): raise No('A scan started in Terminal is still running. Press Ctrl+C there first.')
     a=app()
     if on: a.executemany("insert or ignore into scan(volume_id,state,again,at) values(?,'wait',0,?)",[(c['id'],time.time()+k*1e-4) for k,c in enumerate(c for x in library() for c in x['chapters'] if c['p']<100 and not c['state'])])
     else: a.execute('delete from scan')
-    a.commit(); a.close(); worker() if on else None
+    a.commit(); a.close(); setpace(paused=False); worker() if on else None
 def relook():
     """once: pages where nothing was found get another look, now that covers and full-page pictures can be read"""
     if not os.path.exists(ROOT+'/models/anime_person.onnx'): return
@@ -45,7 +48,7 @@ def status():
             try: n+=len(names(v['file']))
             except Exception: pass
         _t[:]=[time.time(),dict(pages=n)]
-    c=main(); r=c.execute("select (select count(*) from page_read) done,(select count(*) from pose where source='sam3d_body') d3,(select count(*) from figure where pose_chance>=?) want,(select count(*) from figure where pose_chance is not null) figs,(select page_id from page_read where model not like 'copy%' order by at desc,page_id desc limit 1) page,(select figure_id from pose where source='sam3d_body' order by id desc limit 1) fig",(cutoff(),)).fetchone(); c.close(); a=app(); s=a.execute('select count(*) from pose3d').fetchone()[0]; q=a.execute("select count(*) from import where state in('copying','reading','reading3d')").fetchone()[0]+a.execute('select count(*) from now').fetchone()[0]+a.execute('select count(*) from scan').fetchone()[0]; a.close(); return dict(_t[1],read=r['done'],d3=r['d3']+s,want=r['want'],figs=r['figs'],page=r['page'],fig=r['fig'],terminal=other_reader(),wait=must_wait(),line=a_line(),busy=q,searchable=len(IX.ids))
+    c=main(); r=c.execute("select (select count(*) from page_read) done,(select count(*) from pose where source='sam3d_body') d3,(select count(*) from figure where pose_chance>=?) want,(select count(*) from figure where pose_chance is not null) figs,(select page_id from page_read where model not like 'copy%' order by at desc,page_id desc limit 1) page,(select figure_id from pose where source='sam3d_body' order by id desc limit 1) fig",(cutoff(),)).fetchone(); c.close(); a=app(); s=a.execute('select count(*) from pose3d').fetchone()[0]; q=a.execute("select count(*) from import where state in('copying','reading','reading3d')").fetchone()[0]+a.execute('select count(*) from now').fetchone()[0]+a.execute('select count(*) from scan').fetchone()[0]; a.close(); return dict(_t[1],read=r['done'],d3=r['d3']+s,want=r['want'],figs=r['figs'],page=r['page'],fig=r['fig'],terminal=other_reader(),wait=must_wait(),line=a_line(),busy=0 if pace().get('paused') else q,searchable=len(IX.ids))
 def library():
     c=main(); cut=cutoff(); S=c.execute('select id,coalesce(title,name) title from series order by 2').fetchall(); V=c.execute("select id,series_id,number,chapter,title,file from volume where file like '%.cbz'").fetchall(); R=dict(c.execute('select p.volume_id,count(*) from page p join page_read r on r.page_id=p.id group by 1').fetchall()); W_={r[0]:(r[1],r[2]) for r in c.execute("select p.volume_id,count(*),sum(exists(select 1 from pose q where q.figure_id=f.id and q.source='sam3d_body')) from figure f join page p on p.id=f.page_id where f.pose_chance>=? group by 1",(cut,))}
     for v,w,d in c.execute("select p.volume_id,count(*),sum(exists(select 1 from pose q where q.figure_id=f.id and q.source='sam3d_body')) from page_read r join page p on p.id=r.page_id join figure f on f.page_id=cast(substr(r.model,14) as int) where r.model like 'copy of page %' and f.pose_chance>=? group by 1",(cut,)).fetchall(): a,b=W_.get(v,(0,0)); W_[v]=(a+w,b+d)      # repeated pages count with their original
@@ -83,11 +86,11 @@ def figs(where,arg):
         f=dict(id=r['id'],page=r['page_id'],vid=r['volume_id'],pn=r['pn'],w=r['w'],h=r['h'],box=b,sure=round(100*(r['confidence'] or 0)),chance=None if r['pose_chance'] is None else round(100*abs(r['pose_chance'])),bg=(r['pose_chance'] or 0)<0,skip=r['pose_chance'] is not None and r['pose_chance']<cut and not tp,panel=r['panel'],chr=r['chr'],series=r['series'],chapter=label(dict(number=r['vol'],chapter=r['chapter'],title=r['vt'],file=r['vf'])),fav=r['favorite'],action=r['action'],detector=r['detector'],review=dict(rv) if rv else None,queued=bool(a.execute('select 1 from now where figure_id=?',(r['id'],)).fetchone()))
         z_=r['zj'] and (r['zj'],r['zc'])
         if f['bg'] and not z_:
-            x=a.execute("select row from aside where figure_id=? and source in('sdpose','dwpose_l') order by source desc limit 1",(r['id'],)).fetchone(); x=x and json.loads(x[0]); z_=x and (x['joints'],x['joint_conf'])
-        if z_: f['j']=list(json.loads(z_[0]).values()); f['jc']=json.loads(z_[1])
+            x=a.execute("select row,source from aside where figure_id=? and source in('sdpose','dwpose_l') order by source desc limit 1",(r['id'],)).fetchone(); x=x and store.row(r['id'],x[1],x[0]); z_=x and (x['joints'],x['joint_conf'])
+        if z_: f['j']=store.joints(z_[0]); f['jc']=store.conf(z_[1])
         w=a.execute('select p.id,p.name,p.series_id sid from who w join person p on p.id=w.person where w.figure_id=?',(r['id'],)).fetchone(); f['person']=dict(w) if w else None; f['chr']=f['chr'] or (w and w['name'])
         if tp:
-            f['k']=list(json.loads(tj).values()); f['d']=json.loads(tp)
+            f['k']=store.joints(tj); f['d']=store.parts(tp)
             if r['zj']: z=np.c_[f['j'],f['jc']]; f['agree']=agree(z,f['k'],b[3]-b[1]); f['tags']=tags(z,b,np.array(f['d']))
         out.append(f)
     a.close(); return out
@@ -98,7 +101,7 @@ def page(pid):
     return dict(id=pid,vid=p['volume_id'],n=p['number'],w=p['w'],h=p['h'],read=bool(p['model']),at=p['at'],panels=json.loads(p['panels'] or '[]') if p['model'] else [],figs=[f for f in figs('f.page_id=? order by f.id',(pid,)) if f.get('j')])
 def filt(q):
     K=[(k,q[k]) for k in('face','stance','shows','arms') if q.get(k)]; s=q.get('sid'); ch=q.get('chr'); fav=q.get('fav')
-    weak=q.get('weak'); return lambda m:(weak or m['agree']>=30) and all(m[k]==v for k,v in K) and(not s or str(m['sid'])==s) and(not ch or m['chr']==ch) and(not fav or m['fav'])
+    return Keep(**dict(K),sid=s,chr=ch,fav=fav,weak=q.get('weak'))
 def add(items,method,scan):
     J=[]
     for x in items:
@@ -156,22 +159,22 @@ def everything(i):
     p=one(c,'select * from page where id=?',f['page_id']); v=one(c,'select * from volume where id=?',p['volume_id']); B=json.loads(p.pop('panels') or '[]'); o=dict(figure=f,page=dict(p,panels=len(B)),read=one(c,'select * from page_read where page_id=?',p['id']),volume=v,series=one(c,'select * from series where id=?',v['series_id']),character=one(c,'select * from character where id=?',f['character_id']) if f['character_id'] else None)
     S=shapes(p['file'],B); k=f['panel']
     if k is not None and 0<=k<len(S): q=np.array(S[k]); e=np.roll(q,-1,0)-q; an=np.abs((np.degrees(np.arctan2(e[:,1],e[:,0]))+45)%90-45); o['panel']=dict(number=k+1,box=[round(x) for x in B[k][:4]],corners=S[k],slant=round(float(an[np.hypot(*e.T)>10].max()),1))
-    R=[dict(r) for r in c.execute('select * from pose where figure_id=?',(i,))]+[{**json.loads(r[0]),'left out':True} for r in a.execute('select row from aside where figure_id=?',(i,))]
+    R=[dict(r) for r in c.execute('select * from pose where figure_id=?',(i,))]+[{**store.row(i,r[1],r[0]),'left out':True} for r in a.execute('select row,source from aside where figure_id=?',(i,))]
     if not any(r['source']=='sam3d_body' for r in R): s_=one(a,'select * from pose3d where figure_id=?',i); s_ and R.append(dict(s_,source='sam3d_body'))
     P=[]
     for r in R:
         d={k:r[k] for k in('source','created','facing','stance','arms','depth','left out') if r.get(k) not in(None,'','{}')}
-        if r.get('joints'): d['joints']=list(json.loads(r['joints']).values())
-        if r.get('joint_conf'): d['conf']=json.loads(r['joint_conf'])
-        if r.get('parts3d'): d['parts']=json.loads(r['parts3d'])
+        if r.get('joints'): d['joints']=store.joints(r['joints'])
+        if r.get('joint_conf'): d['conf']=store.conf(r['joint_conf'])
+        if r.get('parts3d'): d['parts']=store.parts(r['parts3d'])
         P.append(d)
     g=figs('f.id=?',(i,))[0]; w=one(a,'select p.id,p.name,p.keep,(select count(*) from who x where x.person=p.id) n from who w join person p on p.id=w.person where w.figure_id=?',i); h=one(a,'select vec is not null v from who where figure_id=?',i); o.update(poses=P,tags=g.get('tags'),agree=g.get('agree'),group=w and dict(w,keep={None:'chosen by the app',1:'kept by you',0:'left out by you'}[w['keep']]),look=bool(h),review=one(a,'select * from review where figure_id=?',i),imported=one(a,'select at,method,name,kind,sha,state from import where volume_id=?',v['id']),kept=(f['pose_chance'] or 0)>=0); c.close(); a.close(); return o
 def castof(sid):
     """the characters found in a series, most drawn first, each with a typical face"""
     import numpy as np; tot,P=cast.people(sid); a=app(); out=[]
     for p in P[:40]:
-        R=a.execute('select figure_id,vec from who where person=? order by figure_id limit 400',(p['id'],)).fetchall(); U=np.array([np.frombuffer(r[1],np.float16) for r in R],np.float32); o=np.argsort(-(U@U.mean(0)))[:12]; c=main(); B={r[0]:r[1] for r in c.execute(f"select id,(x1-x0)*(y1-y0) from figure where id in({','.join(str(R[i][0]) for i in o)})")}; c.close(); L=sorted(B,key=B.get,reverse=True); out.append(dict(p,face=L[0] if L else None,looks=L[:3]))
-    n=a.execute('select count(*) from who where series_id=? and person is null',(sid,)).fetchone()[0]; a.close(); left=sid in cast.missing(cutoff(),n=1)[1]; return dict(people=[p for p in out if p['face']],total=tot,others=n,few=tot<cast.SURE,busy=bool(left))
+        R=a.execute('select figure_id,vec from who where person=? order by figure_id limit 400',(p['id'],)).fetchall(); U=store.vecs([r[1] for r in R]); o=np.argsort(-(U@U.mean(0)))[:12]; c=main(); B={r[0]:r[1] for r in c.execute(f"select id,(x1-x0)*(y1-y0) from figure where id in({','.join(str(R[i][0]) for i in o)})")}; c.close(); L=sorted(B,key=B.get,reverse=True); out.append(dict(p,face=L[0] if L else None,looks=L[:3]))
+    n=a.execute('select count(*) from who where series_id=? and person is null',(sid,)).fetchone()[0]; a.close(); left=sid in cast.missing(cutoff(),n=0,sid=sid)[1]; return dict(people=[p for p in out if p['face']],total=tot,others=n,few=tot<cast.SURE,busy=bool(left))
 def setcast(d):
     a=app(); p=a.execute('select * from person where id=?',(int(d['id']),)).fetchone()
     if not p: a.close(); raise No('The characters were just regrouped. Try again.',409)
@@ -221,41 +224,82 @@ def learn(W,first):
     W=[w for w in W if w[0] and w[1]][:200]; P=sum(w[0] for w in W); m=(PRIOR*first+sum(w[1] for w in W))/(PRIOR+P); v=(PRIOR*(.3*first)**2+sum(w[0]*(w[1]/w[0]-m)**2 for w in W))/(PRIOR+P); G={}
     for p,s,k in W: a=G.setdefault(k,[0,0.]); a[0]+=p; a[1]+=s
     return dict(page=m,sd=v**.5,chapters=len(W),pages=P,sure=(P+PRIOR)/60,series={k:(PRIOR*m+a[1])/(PRIOR+a[0]) for k,a in G.items()})
-def chip():
-    try: n=subprocess.run(['/usr/sbin/sysctl','-n','machdep.cpu.brand_string'],capture_output=True,text=True,timeout=3).stdout.strip() if sys.platform=='darwin' else ''
-    except Exception: n=''
-    return n
-_chip=[]
+def rates(L):
+    """what is scanned here and in the cloud, and how long a page takes. For this computer only its own scans count, and before those its own test"""
+    a=app(); W={r['volume_id']:dict(r) for r in a.execute('select * from work order by at desc')}; me=machine.me()['id']; t=a.execute('select test from machine where id=?',(me,)).fetchone(); a.close(); t=json.loads(t[0]) if t and t[0] else None; T={p:dict(chapters=0,pages=0,poses=0) for p in('mac','cloud')}; D=dict(mac=[],cloud=[]); pc=pace()['pace']; own=(t['chip'] or t['cpu'])['page'] if t else MACPAGE
+    for x in L:
+        for k in x['chapters']:
+            q=kind(k); w=W.get(k['id'])
+            if q not in T: continue
+            z=T[q]; z['chapters']+=1; z['pages']+=k['pages']; z['poses']+=k['want']
+            if w and w['place']==q and w['sec']: (q=='cloud' or w['machine']==me and (w['pace'] or 'full')==pc) and D[q].append((k['pages'],w['sec'],x['id'],w['at']))
+    for p,d in(('mac',own*(3 if pc=='quiet' else 1)),('cloud',PAGE)): D[p].sort(key=lambda w:w[3],reverse=True); Z=learn([w[:3] for w in D[p]],d); T[p].update(page=Z['page'],sd=Z['sd'],n=Z['chapters'],series=Z['series'])
+    return T
+def scannow():
+    """what the scanner on this computer does at this moment, for the Scanning tab"""
+    p=pace(); a=app(); n=a.execute("select (select count(*) from scan)+(select count(*) from import where state in('reading','reading3d'))").fetchone()[0]; u=a.execute("select (select count(*) from now)+(select count(*) from try where state='wait')").fetchone()[0]; a.close(); q=p['pace']=='quiet'; w=machine.hold(p) if n else machine.testing(); late=False
+    if tested() or machine.testing(): t='Testing this computer'
+    elif n and other_reader(): t='A scan in Terminal is running'
+    elif w: t=w; late=bool(W and W.poll() is None and not holding())
+    elif n: t=('Scanning quietly' if q else 'Scanning at full speed')+{'night':', until 7:00','away':', until you’re back'}.get(p['when'],''); late=bool(W and W.poll() is None and W.quiet!=q)
+    elif u: t='Reading what you asked for'
+    else: t='Scanning in the cloud' if cloud.state()['running'] else 'Nothing in line'
+    return dict(pace=p['pace'],when=p['when'],paused=bool(p.get('paused')),text=t,late=late,line=n,awake=machine.says(p,w) if n else '')
+GT=dict(run=None)
+def tested(): return bool(GT['run'] and GT['run'].poll() is None)
+def starttest():
+    a=app(); n=a.execute("select (select count(*) from scan)+(select count(*) from import where state in('reading','reading3d'))").fetchone()[0]; u=a.execute("select (select count(*) from now)+(select count(*) from try where state='wait')").fetchone()[0]; a.close()
+    if u or other_reader() or n and not machine.hold(pace()): raise No('A scan is running, and the test needs the whole computer. Pause the scan, or try again when it’s done.')
+    if n and W and W.poll() is None and not holding(): raise No('The scan is finishing its page. Try again in a moment.')
+    if collect.state()['left'] and not collect.state().get('paused'): raise No('Chapters are being added. Try again when that’s done.')
+    w=machine.ready()
+    if w: raise No(w)
+    if os.path.exists(machine.SAID): os.remove(machine.SAID)
+    machine.say(what='Getting ready',n=0,total=0); GT['run']=subprocess.Popen([sys.executable,HERE+'/machine.py','test'],stdin=subprocess.DEVNULL)
+def stoptest():
+    if tested():
+        GT['run'].terminate()
+        try: GT['run'].wait(8)
+        except subprocess.TimeoutExpired: GT['run'].kill()
+        left_over()
+def progress():
+    """how far the test is, or why it stopped"""
+    now=note=None
+    if tested():
+        now=dict(what='Getting ready',n=0,total=0)
+        for f in('test_now.json','gpu_now.json'):
+            try: j=json.load(open(f'{CACHE}/{f}')); now=dict(j,what='Does the graphics chip help? '+j['what']) if f[0]=='g' else j
+            except Exception: pass
+    elif GT['run'] and os.path.exists(machine.SAID): note=open(machine.SAID).read()
+    return dict(now=now,note=note)
+def machines():
+    """the comparison on the Models page, the test of this computer, and what the rest of the library would take"""
+    L=library(); T=rates(L); left=round(sum(k['pages']*(1-k['p']/100) for x in L for k in x['chapters'])); c=T['cloud']['page']
+    R=machine.compare(); t=next((r['test'] for r in R if r['here']),None); n=left or 1000; return dict(progress(),rows=R,gpu=gpustate(),left=left,rest=dict(pages=n,here=n*(t['chip'] or t['cpu'])['page'],cloud=n*c+60,cost=(n*c+35)*cloud.SECOND) if t else None)
 def importing():
     """everything the Import page shows about scanning: what is left in each series, what it would take here or in the cloud, and how the two compare"""
-    if not _chip: _chip.append(chip())
-    L=library(); a=app(); W={r['volume_id']:dict(r) for r in a.execute('select * from work order by at desc')}; a.close(); T={p:dict(chapters=0,pages=0,poses=0) for p in('mac','cloud')}; S=[]; D=dict(mac=[],cloud=[]); J=cloud.stored(); c=main(); V=dict(c.execute('select id,file from volume').fetchall()); c.close(); st=dict(n=0,all=0,bytes=0); pc=pace()['pace']
+    L=library(); T=rates(L); S=[]; J=cloud.stored(); c=main(); V=dict(c.execute('select id,file from volume').fetchall()); c.close(); st=dict(n=0,all=0,bytes=0)
     for x in L:
         o=dict(id=x['id'],title=x['title'],all=len(x['chapters']),busy=0,stored=0,**{f'{a_}{b_}':0 for a_ in('new','part','mac','cloud') for b_ in('','p','b')})
         for k in x['chapters']:
             q=kind(k); o[q]+=1; o[q+'p']+=k['pages']; o['busy']+=bool(k['state']); f=V.get(k['id']); z=os.path.getsize(os.path.join(ROOT,f)); up=J['files'].get(f)==z; st['all']+=1; st['n']+=up; o['stored']+=up
             if not up: st['bytes']+=z; o[q+'b']+=z
-            if q in T:
-                t=T[q]; t['chapters']+=1; t['pages']+=k['pages']; t['poses']+=k['want']; w=W.get(k['id'])
-                if w and w['place']==q and w['sec']: (q=='cloud' or (w.get('pace') or 'full')==pc) and D[q].append((k['pages'],w['sec'],x['id'],w['at']))
         S.append(o)
-    for p,d in(('mac',MACPAGE*(3 if pc=='quiet' else 1)),('cloud',PAGE)): D[p].sort(key=lambda w:w[3],reverse=True); Z=learn([w[:3] for w in D[p]],d); T[p].update(page=Z['page'],sd=Z['sd'],n=Z['chapters'],series=Z['series'])
     for o in S: o['tmac'],o['tcloud']=[T[p]['series'].get(o['id'],T[p]['page']) for p in('mac','cloud')]
     for p in T: T[p].pop('series')
-    return dict(cloud.state(),series=S,second=cloud.SECOND,stats=T,store=dict(st,speed=J['speed']),chip=_chip[0],cores=os.cpu_count(),gpu=gpustate(),pace=dict(pace(),hold=holding()))
+    return dict(cloud.state(),series=S,second=cloud.SECOND,stats=T,store=dict(st,speed=J['speed']),chip=machine.me().get('chip'),cores=os.cpu_count(),gpu=gpustate(),pace=scannow())
 def gpustate():
     """this computer's own graphics: what the test found, or how far it is"""
-    o=dict(cuda=nvidia(),card=False,testing=GT['run'] is not None and GT['run'].poll() is None)
+    o=dict(cuda=nvidia(),card=False)
     if not o['cuda']: o['card']=bool(shutil.which('nvidia-smi'))
-    for k,f in(('result','gpu.json'),('now','gpu_now.json')):
-        try: o[k]=json.load(open(CACHE+'/'+f))
-        except Exception: o[k]=None
+    try: o['result']=json.load(open(CACHE+'/gpu.json'))
+    except Exception: o['result']=None
     try: import onnxruntime as r; o['can']=bool({'CoreMLExecutionProvider','CUDAExecutionProvider'}&set(r.get_available_providers()))
     except Exception: o['can']=False
     return o
-GT=dict(run=None)
 def left_over():
-    """a graphics chip test that was cut off, by a crash for example: clean up, so the page doesn't say it is still running"""
+    """a test that was cut off, by a crash for example: clean up, so nothing says it is still running"""
+    if os.path.exists(machine.NOW): os.remove(machine.NOW)
     if os.path.exists(CACHE+'/gpu_now.json'):
         os.remove(CACHE+'/gpu_now.json')
         if not os.path.exists(CACHE+'/gpu.json'): shutil.rmtree(CACHE+'/coreml',ignore_errors=True)
@@ -276,25 +320,26 @@ def score():
     n=sum(x[1] for x in P.values()); return dict(figures=len(R),right=round(100*sum(x[0] for x in P.values())/n) if n else None,parts=sorted([dict(name=k,right=round(100*x[0]/x[1]),n=x[1]) for k,x in P.items()],key=lambda x:x['right']),none=sum(bool(v.get('none')) for v in R),pairs=T[0]-(T[2] or 0),agree=round(100*(T[1] or 0)/(T[0]-T[2])) if T[0]-(T[2] or 0) else None)
 def triple():
     """one pose and two others, for 'which is closer?'. The app's own opinion is kept back until you answer"""
-    G=[i for i,m in enumerate(IX.meta) if m['agree']>=30 and m['shows']!='bust']
+    G=IX.at(Keep(full=1)).tolist()
     if len(G)<12: return None
     for _ in range(12):
-        q=random.choice(G); R=IX.rank(IX.X[q],IX.D[q],lambda m:m['agree']>=30 and m['shows']!='bust',IX.ids[q])[:max(12,len(G)//4)]; a,b=random.sample(range(len(R)),2)
+        q=random.choice(G); R=IX.near(q,Keep(full=1)); a,b=random.sample(range(min(len(R),max(12,len(G)//4))),2)
         if 4<=abs(R[a][0]-R[b][0])<=45: return dict(q=IX.meta[q],a=IX.items([R[a]])[0],b=IX.items([R[b]])[0])
     return None
-_w={}
+_w={}; _wl=threading.RLock()
 def wall(q):
     """the wall: the best match first. Without a pose in the middle, the clearest and fullest figures come first"""
-    IX.refresh(); k=filt(q); o=int(q.get('from',0)); n=min(1200,int(q.get('n',60))); c=q.get('center'); mid=None; key=(c,q.get('d'),len(IX.ids),q.get('seed'),tuple(sorted((x,y) for x,y in q.items() if x not in('from','n'))))
-    if key not in _w:
-        if len(_w)>12: _w.clear()
+    IX.refresh(); k=filt(q); o=int(q.get('from',0)); n=min(1200,int(q.get('n',60))); c=q.get('center'); mid=None; key=tuple(sorted((x,y) for x,y in q.items() if x not in('from','n'))); at=(IX.ver,IX.liked if q.get('fav') else 0)      # someone who scrolls on keeps the order they began with
+    with _wl:
+      if key not in _w or o==0 and _w[key][0]!=at:
+        while len(_w)>=8: _w.pop(next(iter(_w)))
         T={x:min(2.,max(-1. if x=='chr' else 0.,float(q['t_'+x]))) for x in TUNE if q.get('t_'+x)}; T['depth']=min(1.,T.get('depth',TUNE['depth'])); vary=T.get('vary',TUNE['vary'])
         if c and c[0]=='t': f=tryfig(c); R=IX.rank(fm_flat(f),f['d'],k,T=T) if f.get('d') else []
-        elif c: i=IX.pos.get(int(c)); R=IX.rank(IX.X[i],IX.D[i],k,int(c),T,IX.V[i]) if i is not None else []
+        elif c: i=IX.find(int(c)); R=IX.near(i,k,T,True) if i is not None else []
         elif q.get('d'): D=json.loads(q['d']); assert len(D)==11 and all(len(v)==3 for v in D); R=IX.rank(flat_from(D),D,k,T=T)
-        else: g=random.Random(int(q.get('seed',1))); S={'full body':1,'knees up':.8,'waist up':.5,'bust':0}; R=sorted(((m['agree']/100+.7*S[m['shows']]+.5*bool(m['fav'])+.5*g.random(),i) for i,m in enumerate(IX.meta) if k(m)),reverse=True); R=[(v,i,False,v) for v,i in R]
-        _w[key]=IX.spread(R,vary)
-    R=_w[key]; L=IX.items(R[o:o+n])
+        else: R=IX.first(k,int(q.get('seed',1)))
+        _w.pop(key,None); _w[key]=(at,IX.spread(R,vary))
+    R=_w[key][1]; L=IX.items(R[o:o+n])
     if not c and not q.get('d'): [m.pop('match') for m in L]
     return dict(total=len(R),items=L)
 def fm_flat(f): import final_model as fm,numpy as np; return fm.flat(np.c_[f['j'],f['jc']],f['box'])
@@ -343,7 +388,7 @@ def trymix(n=20):
     a.commit(); a.close(); c=main(); V={}; [V.setdefault(r['series'],[]).append(dict(r)) for r in c.execute("select v.id,v.file,v.chapter,v.number,v.title,coalesce(s.title,s.name) series from volume v join series s on s.id=v.series_id where v.file like '%.cbz'")]; IX.refresh(); J=[]; seen=set()
     def put(sr,ch,ref): 
         if ref not in seen: seen.add(ref); J.append((sr,ch,ref))
-    M_=IX.meta; hard=[m for m in M_ if m['agree']<30]; odd=[m for m in M_ if m['stance'] in('lying or bent over','moving or kneeling') or m['face']=='back' or m['arms']=='raised']
+    hard,odd=IX.odd()
     for G in(hard,odd):
         for m in random.sample(G,min(3,len(G))): r=c.execute('select file from page where id=?',(m['page'],)).fetchone(); put(m['series'],f"Chapter {m['chapter']}" if m['chapter'] else '',r[0])
     c.close(); st=sorted(glob.glob(ROOT+'/sources/styles/*.*')); st=[x for x in st if I.is_pic(x)] if hasattr(I,'is_pic') else [x for x in st if x.lower().endswith(('.jpg','.jpeg','.png','.webp'))]
@@ -406,14 +451,14 @@ class H(BaseHTTPRequestHandler):
                 if q.get('w'): return s.out(thumb(ref,min(1600,max(60,int(q['w'])))),'image/webp',cache=86400)
                 b=raw(ref); return s.out(b,mimetypes.guess_type(ref)[0] or 'image/webp',cache=86400)
             if p[1]=='wide':      # the figure with a little of the page around it, for the round shapes
-                import hashlib; from PIL import Image; small=bool(q.get('s'))
+                import hashlib; from PIL import Image; small={'1':True,'2':2}.get(q.get('s'),False)
                 if p[2][0]=='t': f=tryfig(p[2]); r=dict(file=trypath(p[2]),b=f['box'],w=f['w'],h=f['h'])
                 else:
                     c=main(); r=c.execute('select p.file,p.w,p.h,x0,y0,x1,y1 from figure f join page p on p.id=f.page_id where f.id=?',(int(p[2]),)).fetchone(); c.close()
                     if not r: raise No('Figure not found.',404)
                     r=dict(file=r['file'],b=[r['x0'],r['y0'],r['x1'],r['y1']],w=r['w'],h=r['h'])
                 k=hashlib.sha1(f"{r['file']}|{r['b']}|wide{small}".encode()).hexdigest(); k=f'{CACHE}/crops3/{k[:2]}/{k}.webp'
-                if not os.path.exists(k): os.makedirs(os.path.dirname(k),exist_ok=True); im=Image.open(r['file'] if os.path.isabs(r['file']) else io.BytesIO(raw(r['file']))).convert('RGB'); im=im.crop([int(v) for v in wide(r['b'],*im.size)]); im.thumbnail((330,330) if small else (900,900)); t=k+str(threading.get_ident()); im.save(t,'WEBP',quality=80); os.replace(t,k)
+                if not os.path.exists(k): os.makedirs(os.path.dirname(k),exist_ok=True); im=Image.open(r['file'] if os.path.isabs(r['file']) else io.BytesIO(raw(r['file']))).convert('RGB'); im=im.crop([int(v) for v in wide(r['b'],*im.size)]); im.thumbnail({True:(330,330),2:(160,160)}[small] if small else (900,900)); t=k+str(threading.get_ident()); im.save(t,'WEBP',quality=80); os.replace(t,k)
                 return s.out(open(k,'rb').read(),'image/webp',cache=86400)
             if p[1]=='crop':
                 from PIL import Image; c=main(); r=c.execute('select p.file,x0,y0,x1,y1 from figure f join page p on p.id=f.page_id where f.id=?',(int(p[2]),)).fetchone(); c.close()
@@ -438,14 +483,17 @@ class H(BaseHTTPRequestHandler):
                 return s.out(f[0])
             if n=='similar': IX.refresh(); return s.out(IX.similar(int(p[2]),filt(q),min(60,int(q.get('n',24)))))
             if n=='search':
-                IX.refresh(); k=filt(q); M=[m for m in IX.meta if k(m)]; random.Random(int(q.get('seed',1))).shuffle(M); o=int(q.get('from',0)); return s.out(dict(total=len(M),items=M[o:o+48],chars=sorted({m['chr'] for m in IX.meta if m['chr']})))
+                IX.refresh(); k=filt(q); M=IX.at(k).tolist(); random.Random(int(q.get('seed',1))).shuffle(M); o=int(q.get('from',0)); return s.out(dict(total=len(M),items=[IX.card(i) for i in M[o:o+48]],chars=IX.people()))
             if n=='spot':
-                IX.refresh(); a=app(); D={r[0] for r in a.execute('select figure_id from review where parts is not null')}; a.close(); L=[i for i,m in zip(IX.ids,IX.meta) if i not in D and m['agree']>=30]; return s.out(figs('f.id=?',(random.choice(L),))[0] if L else None)
+                IX.refresh(); a=app(); D={r[0] for r in a.execute('select figure_id from review where parts is not null')}; a.close(); L=[i for i in IX.A['id'][IX.at(Keep())].tolist() if i not in D] if len(IX) else []; return s.out(figs('f.id=?',(random.choice(L),))[0] if L else None)
             if n=='collask': return s.out(dict(text=collect.ask()))
             if n=='coll': return s.out(dict(collect.state(),here=s.here(),mac=sys.platform=='darwin'))
             if n=='imports': return s.out(imports())
             if n=='models': return s.out(models())
+            if n=='machines': return s.out(progress() if q.get('now') else dict(machines(),here=s.here()))
+            if n=='pace': return s.out(scannow())
             if n=='wall': return s.out(wall(q))
+            if n=='common': return s.out(common.common())
             if n in('cloud','importing'): cloud.check(); return s.out(dict(importing(),here=s.here()))
             if n=='cast': return s.out(castof(int(p[2])))
             if n=='members': return s.out(cast.members(int(p[2])))
@@ -487,19 +535,21 @@ class H(BaseHTTPRequestHandler):
             for v in d['vids'][:400]:
                 if d.get('stop'): z.execute('delete from scan where volume_id=?',(int(v),))
                 else: z.execute("insert or ignore into scan(volume_id,state,again,at) values(?,'wait',?,?)",(int(v),int(bool(d.get('again'))),time.time()))
-            z.commit(); z.close(); worker() if not d.get('stop') else None; return s.out({'ok':1})
+            z.commit(); z.close(); (setpace(paused=False),worker()) if not d.get('stop') else None; return s.out({'ok':1})
         if a=='scanhere':
             F=picked(set(map(int,d.get('series',[]))),'mac',bool(d.get('again')))
             if not F: raise No('Everything in those series is already scanned.')
-            z=app(); z.executemany("insert or ignore into scan(volume_id,state,again,at) values(?,'wait',?,?)",[(v,int(bool(d.get('again'))),time.time()+n*1e-4) for n,(v,_) in enumerate(F)]); z.commit(); z.close(); worker(); return s.out(dict(n=len(F)))
-        if a=='gputest':
+            z=app(); z.executemany("insert or ignore into scan(volume_id,state,again,at) values(?,'wait',?,?)",[(v,int(bool(d.get('again'))),time.time()+n*1e-4) for n,(v,_) in enumerate(F)]); z.commit(); z.close(); setpace(paused=False); worker(); return s.out(dict(n=len(F)))
+        if a=='test':
             if not s.here(): raise No('Test this on the computer itself.',403)
-            z=app(); q=z.execute('select count(*) from scan').fetchone()[0]+z.execute("select count(*) from import where state in('reading','reading3d')").fetchone()[0]; z.close()
-            if q or other_reader(): raise No('A scan is running, and the test needs the whole computer. Try again when it’s done.')
-            if not(GT['run'] and GT['run'].poll() is None): GT['run']=subprocess.Popen([sys.executable,HERE+'/gpu.py'],stdin=subprocess.DEVNULL)
-            return s.out({'ok':1})
+            with WL: stoptest() if d.get('stop') else tested() or starttest()
+            return s.out(progress())
         if a=='pace':
-            json.dump(dict(pace='quiet' if d.get('pace')=='quiet' else 'full',when=d.get('when') if d.get('when') in('any','away','night') else 'any'),open(CACHE+'/pace.json','w')); return s.out(pace())
+            k={}
+            if d.get('pace') in('full','quiet'): k['pace']=d['pace']
+            if d.get('when') in('any','away','night'): k['when']=d['when']
+            if 'paused' in d: k['paused']=bool(d['paused'])
+            setpace(**k); return s.out(scannow())
         if a=='scanstop':
             z=app(); n=z.execute("delete from scan where state='wait'").rowcount; z.commit(); z.close(); return s.out(dict(n=n))
         if a=='scanall': scanall(bool(d.get('on'))); return s.out({'ok':1})
@@ -513,7 +563,7 @@ class H(BaseHTTPRequestHandler):
             z.execute('insert or replace into review(figure_id,ok,what,parts) values(?,?,?,?)',(f,int(not none and not off),None,json.dumps(dict(seen=seen,off=off,none=none)))); z.commit(); z.close(); return s.out(score())
         if a=='unreview': z=app(); z.execute('delete from review where figure_id=?',(int(d['fig']),)); z.commit(); z.close(); return s.out(score())
         if a=='closer':
-            q_,x,y=(IX.pos[int(d[k])] for k in('q','a','b')); R={i:v for v,i,*_ in IX.rank(IX.X[q_],IX.D[q_],lambda m:m['id'] in(int(d['a']),int(d['b'])),int(d['q']))}; best=1 if R[x]>=R[y] else 2; z=app(); z.execute('insert into closer(q,a,b,pick,app) values(?,?,?,?,?)',(int(d['q']),int(d['a']),int(d['b']),int(d['pick']),best)); z.commit(); z.close(); return s.out(dict(score(),app=best))
+            q_,x,y=(IX.find(int(d[k])) for k in('q','a','b')); R={i:v for v,i,*_ in IX.near(q_,[int(d['a']),int(d['b'])])}; best=1 if R[x]>=R[y] else 2; z=app(); z.execute('insert into closer(q,a,b,pick,app) values(?,?,?,?,?)',(int(d['q']),int(d['a']),int(d['b']),int(d['pick']),best)); z.commit(); z.close(); return s.out(dict(score(),app=best))
         if a=='cast': return s.out(setcast(d))
         if a[:4]=='coll':      # reads folders of this Mac, so only this Mac may ask
             if not s.here(): raise No('Add a collection on the Mac itself, in the browser there.',403)
@@ -562,11 +612,12 @@ class H(BaseHTTPRequestHandler):
         if a=='fav':
             f=int(d['fig'])
             with main(True) as c: c.execute('update figure set favorite=? where id=?',(int(bool(d['on'])),f))
-            c.close(); i=IX.pos.get(f)
-            if i is not None: IX.meta[i]['fav']=int(bool(d['on']))
+            c.close(); IX.like(f,int(bool(d['on'])))
             return s.out({'ok':1})
         raise No('Not found.',404)
-class S(ThreadingHTTPServer): daemon_threads=True; request_queue_size=64
+class S(ThreadingHTTPServer):
+    daemon_threads=True; request_queue_size=64
+    def handle_error(s,*a): isinstance(sys.exc_info()[1],ConnectionError) or super().handle_error(*a)      # a page that was closed, or a picture no longer needed
 name=socket.gethostname().split('.')[0]; HOSTS={'localhost','127.0.0.1','::1'}; ip=None
 if True:
     try: k=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); k.connect(('10.255.255.255',1)); ip=k.getsockname()[0]; k.close()
@@ -575,7 +626,8 @@ if True:
 if __name__=='__main__':
     try: srv=S(('0.0.0.0',A.port),H)
     except OSError: print(f'The app is already running. Open http://localhost:{A.port}'); webbrowser.open(f'http://localhost:{A.port}') if not A.no_open else None; sys.exit()
-    setup(); cast.tables(); collect.tables(); tidy.run(); [os.remove(p) for p in glob.glob(LIB+'/*/.*.part')]; register(); relook(); shutil.rmtree(STAGE,ignore_errors=True); shutil.rmtree(CACHE+'/try',ignore_errors=True); shutil.rmtree(HERE+'/web',ignore_errors=True); a=app(); a.execute('delete from try'); a.execute("update import set state='failed',note='The app was closed while copying. Add it again.' where state='copying'"); a.commit(); w=a.execute("select (select count(*) from scan)+(select count(*) from import where state in('reading','reading3d'))+(select count(*) from now)+(select count(*) from pose3d)").fetchone()[0]; a.close(); threading.Thread(target=watchdog,daemon=True).start(); cloud.backfill(); nvidia(); left_over(); cloud.back(lambda f:_w.clear()); collect.state()['left'] and (collect.ST.update(step='add'),collect.run()); threading.Thread(target=IX.refresh,daemon=True).start()
+    A.no_open|=store.at_start(srv,[] if other_reader() else [MAIN,APPDB],not A.no_open)
+    setup(); cast.tables(); collect.tables(); machine.tables(); tidy.run(); [os.remove(p) for p in glob.glob(LIB+'/*/.*.part')]; register(); relook(); shutil.rmtree(STAGE,ignore_errors=True); shutil.rmtree(CACHE+'/try',ignore_errors=True); shutil.rmtree(HERE+'/web',ignore_errors=True); a=app(); a.execute('delete from try'); a.execute("update import set state='failed',note='The app was closed while copying. Add it again.' where state='copying'"); a.commit(); w=a.execute("select (select count(*) from scan)+(select count(*) from import where state in('reading','reading3d'))+(select count(*) from now)+(select count(*) from pose3d)").fetchone()[0]; a.close(); threading.Thread(target=watchdog,daemon=True).start(); left_over(); cloud.backfill(); nvidia(); machine.sign(cloud.card(*cloud.CARD,cloud.PRICE[cloud.CARD][1],cloud.SECOND*3600)); threading.Thread(target=lambda:machine.settle(library()),daemon=True).start(); cloud.back(lambda f:_w.clear()); collect.state()['left'] and (collect.ST.update(step='add'),collect.run()); threading.Thread(target=IX.refresh,daemon=True).start()
     worker()      # also sorts characters in anything scanned before
     print(f'\nManga pose finder is running.\n  On this Mac:  http://localhost:{A.port}'); print(f'  On your MacBook, same Wi-Fi:  http://{name}.local:{A.port}   or   http://{ip}:{A.port}'); print('Keep this window open. Press Ctrl+C to stop.\n',flush=True)
     if not A.no_open: webbrowser.open(f'http://localhost:{A.port}')
