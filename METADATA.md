@@ -3,6 +3,10 @@
 One database file: `mangaposer.db`. Open the `figure_card` view first: it shows one line per figure with everything joined.
 
 ## The minimal pose description
+![A figure with its 13 joints and the 3D body read from it](docs/steps.webp)
+
+*Drawing: Balloon Dream, [OpenMantra](https://github.com/mantra-inc/open-mantra-dataset), CC BY-NC 4.0, lines added.*
+
 Tested on this Mac with `code/minimal_pose.py` (results in `results/minimal_pose.csv`).
 
 | Keep | Values | Why it can't go |

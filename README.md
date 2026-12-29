@@ -1,89 +1,93 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/center-dark.webp">
+  <img src="docs/center-light.webp" alt="MangaPoser: one manga figure in the middle, surrounded by figures in similar poses, each with a match percentage">
+</picture>
+
 # MangaPoser
 
-Find manga figures by pose. Status: final model chosen (`code/final_model.py`), tested on 232 figures, 138 of them from your two series. Scan it from the app.
+Pick a manga figure and see others in the same pose. It runs on your own Mac, and your manga stays there.
 
-## What is here
-- `METADATA.md` every stored field and the minimal pose description; `METHODS.md` what each method does; `CHARACTERS.md` the cast.
-- `code/test_models.py` tests every model on this computer; `code/minimal_pose.py` tests how little a pose needs; `code/truth_series.txt` and `code/truth_random.txt` the answers from your series (40 chosen, 200 random); `code/add_series.py` loads them.
-- `code/` matcher and page reader. `matcher.py` is round 1; `bench/pose_match.py` is the recommended matcher (3D depth + depth tags).
-- `code/labels.txt`, `code/bench/labels_new.txt`, `code/bench/depth.txt`: joints and depth read by eye (the answer key).
-- `mangaposer.db`: the main database: series, volume, page, character, figure (crop, action, favorite, note) and every pose reading. Built by `code/build_db.py`. Look at the `figure_card` view first.
-- `code/draft_meta.txt`: AI-drafted character descriptions and actions, unconfirmed.
-- `code/pose.db`: the round-1 database it was built from.
-- `models/`: SAM 3D Body (`sam3d_body.onnx` + `.data`, under the SAM License, see `SAM_LICENSE.txt`), manga figure finder, character matcher, DWPose, and the photo-trained models used in the first test.
-- `library/`: manga pages. `sources/open-mantra/` is the public test set (CC BY-NC 4.0, non-commercial, credit required).
-- `web/`: the Manga pose finder page.
-- `results/`: charts, tables and the analysis notebook.
+It finds every person in your manga, works out how each body is posed in 3D, and ranks them by how close the pose is. The art style, the character and the size on the page don't count.
 
-## The app
-Double-click `start.command`. It opens at http://localhost:8765, and Terminal shows the address for a MacBook on the same Wi-Fi. There is no password: anyone on your home network can open it while it runs.
+## What it does
 
-Two layouts for the same poses, switched at the bottom of the left side: **Wall** (Pinterest style) and **Center** (best match in the middle, the rest spreading outward, smaller and fainter; drag or scroll to look around). Select any picture to find poses like it.
+### Find a pose
+Start from a pose at the bottom, or select any picture. The number shows how close the match is: dark green is 75% and up, green 55%, yellow 35%.
 
-- **Match colors**: dark green 75% and up, green 55%, yellow 35%, grey below. The number compares poses only.
-- **Tune** (side tab): sliders for the ranking: arms, legs, torso and head, facing, page lines or 3D body, character, variety.
-- **Just trying** (first in the Library): a mix of pages from every series, other drawing styles and hard poses, sorted by how well the scan went. Cleared when the app closes. Add your own pictures to `sources/styles/`.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/wall-dark.webp">
+  <img src="docs/wall-light.webp" alt="Wall view: the chosen figure first, then similar poses with their match percentages">
+</picture>
 
-- **Side tabs** on the right hold the options and how a figure was scanned.
-- **Library**: one cover per series. Inside: its main characters and chapters. Ring: dashed = not scanned, filling = in progress, tick = scanned. Select a dashed ring to scan that chapter.
-- **Main characters**: only their poses are kept. The app picks whoever is in at least 3% of a series' poses (nobody is left out until there are 40). Select a face to turn someone on or off; nothing needs scanning again.
-- **Add**: *Just try it* (cleared when the app closes), or *Add to library*, with or without scanning. Each file becomes `library/<series>/Ch. N.cbz` and is checked for copies. Originals are only read.
-- **Check**: *Body fit*: select the parts that are off, once for a little, twice for wrong. *Closer pose*: pick which of two poses is closer. Answers are kept in `app.db`.
-- **Models**: what each model does, its accuracy, memory and speed.
+### Two layouts
+**Wall** is a simple scrolling grid. **Center** puts the best match in the middle and spreads the rest around it, in four families of shapes with four variations each.
 
-On the first start `app/tidy.py` puts every chapter in `library/<series>/Ch. N.cbz` (old names are kept in `results/moved_files.json`) and adds the OpenMantra test manga (CC BY-NC 4.0, credit required; originals move to `sources/open-mantra`).
-Files made by the app: `app.db`, `Removed/` (chapters you removed), `cache/` (safe to delete while the app is closed).
+![Four Center layouts: slanted panels, circles, spiral and columns](docs/shapes.webp)
 
-## Run it
-Uses [uv](https://docs.astral.sh/uv/). In Terminal, from this folder; the first run installs what it needs into `.venv`.
+### See how each figure was read
+Every page shows its figures, joints and 3D body. Drag the body to turn it.
 
-    uv run python code/read_library.py --time           # speed test, saves nothing
-    caffeinate -i uv run python code/read_library.py    # read every page; Ctrl+C pauses, same command carries on
-    uv run python code/read_library.py --status         # how much is done
-    uv run python code/search.py FIGURE_ID              # closest poses, saved as a picture in results/
+![A manga page with the figures marked, and a side panel that shows one figure's box, joints and 3D body](docs/page.webp)
 
-    uv run python code/final_test.py                    # how the final model was chosen
-    uv run --group old python code/test_models.py       # all the older models too
-    uv run python code/minimal_pose.py                  # the minimal metadata test
-    cd web && uv run python -m http.server 8000         # the page, at http://localhost:8000
+### Your whole collection
+Choose a folder with one chapter, one series or hundreds of them. MangaPoser sorts out series and chapters, skips copies, and shows its plan first. Your original files are only read, never changed.
 
-Reading never repeats work: each page and each figure is saved as soon as it is done. Pages are recognised by fingerprint, so renamed files are not read again and copies are skipped. New `.cbz` files in `library/<series>/` are picked up by themselves.
-Saving hand fits, names, actions and favorites only works on the claude.ai version of the page, not this local copy.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/library-dark.webp">
+  <img src="docs/library-light.webp" alt="Library: one cover for each series, with a ring that shows how much is scanned">
+</picture>
 
-## Import
-One page for everything that goes in. Choose a folder (one chapter, one series or a whole collection) and `app/collect.py` finds every series and chapter, leaves out what is already in the library and other versions of the same chapter, and shows a plan before adding anything. Clean .cbz files are cloned, so they take almost no extra space. If names look wrong, copy a short question for any AI and paste its answer back.
+It also:
 
-Then pick where to find the poses: this Mac (free) or a rented Modal graphics card (`app/cloud.py` follows it, `code/cloud_scan.py` runs there). The page shows time and cost first, stops at your dollar limit, and asks before anything is scanned twice. The table `work` in app.db notes where each chapter was scanned and how long it took. Measured on 28 December 2026: 136 pages in 134 seconds, card 89% busy, about $0.83 for 1,000 pages with start-up.
+- **groups figures by character.** You give the name once, and new chapters pick it up.
+- **scans quietly**: at full speed, only while you're away, or at night.
+- **can rent a graphics card** through [Modal](https://modal.com) for big libraries. It shows the price first and stops at your limit. Measured: about $0.83 for 1,000 pages.
+- **has a light and a dark look**, and works on other devices on the same Wi-Fi.
 
-Send library to the cloud (`code/cloud_send.py`) only uploads, a few chapters at a time, and carries on where it stopped. Estimates learn from every finished chapter: a mean and a standard deviation for each place and speed, and a series with scans of its own gets its own number.
+## How it works
 
-Scanning here can be Full or Quiet, at any time, only while nobody uses the Mac, or at night. Quiet asks macOS to run it on the efficiency cores and rests between poses. `app/gpu.py` tests whether this computer's graphics chip helps, model by model, and `cache/gpu.json` keeps the answer.
+![Four steps on one drawing: find the figure, mark the joints, fit a 3D body, compare](docs/steps.webp)
 
-## Characters
-CCIP (a model that runs here) decides which figures are the same character. It doesn't know names: you type them, or an AI looks them up from a numbered picture. A name belongs to the character, so new chapters pick it up, and names stay when chapters are scanned again. Figures you move by hand are remembered in the table `pin` in app.db and never changed by the app.
+| Step | Model | Test result |
+|---|---|---|
+| Find figures, faces and panels | Manga109 YOLO | 97% of figures found |
+| Mark 13 joints | DWPose (SDPose on a rented card) | 72% in the right place on random figures, 85% on clearer ones |
+| Skip close-ups with no pose | made for this app | 82% sorted correctly |
+| Tell characters apart | CCIP | 94% matched to the right character |
+| Fit a 3D body | SAM 3D Body | 91% face the right way |
+| Compare two poses | made for this app | picks the closer pose 81% of the time |
 
-## Center shapes
-Four families with four variations each, all in `app/ui/shapes.js`: Circles (Mixed, Ovals, Sunflower, Orbits), Panels (Slanted, Straight, Action, Focus), Spiral (Shell, Twin, Galaxy, Maze) and Columns (Slanted cuts, Straight, Leaning, Globe).
+These are small tests on 94 to 232 figures, with the right answers read by eye. More in [METHODS.md](METHODS.md).
 
-## Trying a bigger model on a rented graphics card
-Uses [Modal](https://modal.com). No Docker needed: `code/gpu_test.py` describes the container and Modal builds it.
+A pose needs very little: **21 numbers are enough to redraw it**. [METADATA.md](METADATA.md) shows which ones.
 
-    uv run --no-sync --with modal modal setup                          # once, signs you in
-    uv run --no-sync --with modal modal run code/gpu_test.py::main     # the test, results in results/gpu_test.png and .json
-    uv run --no-sync --with modal modal run code/gpu_test.py::speed    # compares three cards and six settings, about $0.25
+## Before you run it
 
-Result, December 2026: SDPose put 85% of joints in the right place, DWPose 80%, on 232 figures. Search picked the closer pose 84% of the time instead of 81% on the random figures. Both commands stop by themselves; neither can cost more than about $0.55.
+This repository has the code only. The models, the manga and the database are not in it, so **a fresh copy won't start by itself yet**: it expects a `mangaposer.db` that was already made, and these files in `models/`.
 
-## Storage plan for thousands of files
-Originals are never changed. Everything else can be rebuilt from them.
+| File | From |
+|---|---|
+| `manga_detector_m.onnx` | [deepghs/manga109_yolo](https://huggingface.co/deepghs/manga109_yolo) |
+| `anime_person.onnx` | [deepghs/anime_person_detection](https://huggingface.co/deepghs/anime_person_detection) |
+| `dwpose_l_384.onnx` | [yzd-v/DWPose](https://huggingface.co/yzd-v/DWPose) |
+| `ccip_model_feat.onnx` | [deepghs/ccip_onnx](https://huggingface.co/deepghs/ccip_onnx) |
+| `sam3d_body.onnx` and `.data` | [gok11/sam-3d-body-onnx](https://huggingface.co/gok11/sam-3d-body-onnx), under Meta's SAM License |
 
-    library/<series>/<chapter>.cbz              the files as you got them
-    cache/thumbs/<first 2 of id>/<id>.webp     small crops, made the first time a figure is shown; safe to delete
-    mangaposer.db                              SQLite: series, volume, page, panel, figure, joints, tags, your corrections
-    index/poses.npy                            33 numbers per figure, loaded into memory for search
+With those in place, on a Mac with [uv](https://docs.astral.sh/uv/), double-click `start.command`. It opens at http://localhost:8765.
 
-Pages are read straight out of the .cbz, so nothing is unpacked or stored twice. The database keeps a content hash per page to skip duplicates.
-Edits made on the claude.ai page are stored there; they are not copied into `mangaposer.db` yet.
+There is no password: anyone on your home network can open it while it runs.
 
-## Saving your names
-The databases are not on GitHub. Double-click `save_data.command` to save them into a second, private git (`.git-data`) that has no GitHub address. Use it after naming or scanning.
+## More
+
+- [METHODS.md](METHODS.md): how poses are read and compared, and what didn't help
+- [METADATA.md](METADATA.md): every field that is stored
+- [CHARACTERS.md](CHARACTERS.md): who is who in 24 series, for naming characters
+- [docs/USING.md](docs/USING.md): every page and command
+
+## Credits
+
+**Manga in the pictures:** the [OpenMantra dataset](https://github.com/mantra-inc/open-mantra-dataset) by Mantra Inc. (*Balloon Dream*, *Bound Eye Siora*, *Boureisougi*, *Rasetugari*, *Tencho Isoro*), [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/). Shown cropped, with lines and labels added. The pictures in `docs/` are under the same license: credit required, no commercial use.
+
+> Ryota Hinami, Shonosuke Ishiwatari, Kazuhiko Yasuda, Yusuke Matsui. *Towards Fully Automated Manga Translation.* AAAI 2021.
+
+**Models:** Manga109 YOLO, person detection and CCIP by deepghs, DWPose by IDEA Research, SDPose by T. S. Liang and others, SAM 3D Body by Meta. Each has its own license.

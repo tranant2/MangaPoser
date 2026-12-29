@@ -1,5 +1,6 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Manga pose finder</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='7' r='5'/><path d='M16 12v10M6 15h20M16 22l-6 8M16 22l6 8' stroke='%236d3bd1' stroke-width='4' stroke-linecap='round'/></svg>">
+<script>/* before anything is drawn, so the page never flashes white */(()=>{const q=matchMedia('(prefers-color-scheme:dark)'),t=()=>{let v;try{v=JSON.parse(localStorage['mpf.theme'])}catch{}document.documentElement.dataset.theme=v||(q.matches?'dark':'light')};t();q.addEventListener('change',t);window.theme=v=>{try{localStorage['mpf.theme']=JSON.stringify(v)}catch{}document.documentElement.dataset.theme=v}})()</script>
 <link rel="stylesheet" href="/web/style.css"></head><body>
 <nav id="rail" aria-label="Main"></nav><main id="m" tabindex="-1"></main><aside id="side"></aside>
 <div id="toast" role="status"></div><div id="dropall" hidden><div data-to="try"><b>Just try it</b>Gone when the app closes</div><div data-to="add"><b>Add to library</b>Kept</div></div>

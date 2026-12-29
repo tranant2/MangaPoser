@@ -2,6 +2,10 @@
 
 Finding a pose takes three steps: find the figures on a page, read each figure's joints, compare poses.
 
+![One drawing in four steps: a box around the figure, 13 joints, the fitted 3D body, and that body turned to another side](docs/steps.webp)
+
+Orange is the character's own right side, blue the left. Drawing from *Balloon Dream*, [OpenMantra](https://github.com/mantra-inc/open-mantra-dataset), CC BY-NC 4.0, lines added.
+
 ## 1. Find figures and characters
 - **Manga109 YOLO** (2023): looks at the page once and draws boxes around bodies, faces, panels and text. Trained on manga.
 - **CCIP** (2023): turns a character into a list of numbers so that two drawings of the same character land close together.
@@ -28,3 +32,9 @@ Finding a pose takes three steps: find the figures on a page, read each figure's
 
 Match percentage: 100% = same pose, 0% = no closer than two random figures. Of pairs scoring 80% or more, 68% were among the closest tenth by eye; at 50-60% it was 25%.
 Tried and left out because they did not help: reading each figure twice (mirrored), fixing swapped left and right, averaging joints from both readers.
+
+## With a rented graphics card
+The cloud scan also runs **SDPose** (2025), which is too heavy for a laptop. On 232 figures it put 85% of joints in the right place, DWPose 80%. On the random figures, search then picked the closer pose 84% of the time instead of 81%.
+
+## Who is who
+CCIP groups drawings that look alike, but it mixes up characters who look alike, such as twins and brothers. Names were therefore checked drawing by drawing, and names set by hand are never changed by a later scan.
