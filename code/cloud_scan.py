@@ -35,7 +35,8 @@ def fetch():
 image=modal.Image.debian_slim(python_version='3.11').pip_install('torch==2.7.1','diffusers==0.35.1','transformers==4.56.2','accelerate==1.10.1','huggingface_hub==0.35.3','numpy<2.3','pillow','opencv-python-headless>=4.10,<5','onnxruntime-gpu==1.22.0','onnx==1.18.0').run_function(fetch)
 vol=modal.Volume.from_name(VOL,create_if_missing=True)
 class SDPose:
-    """T. S. Liang and others, 2025, MIT. A crop goes in at 768 x 1024, 17 joints come out, read once as it is and once mirrored"""
+    """T. S. Liang and others, 2025, MIT. A crop goes in at 576 x 768, 17 joints come out, read once as it is and once mirrored.
+    768 x 1024 is what it was made for, but on 310 test figures the smaller size was as good (84% and 90% of joints right, before 85% and 89%) in half the time"""
     def __init__(s):
         import torch; from torch import nn; from huggingface_hub import snapshot_download; from diffusers import UNet2DConditionModel,AutoencoderKL; from transformers import CLIPTokenizer,CLIPTextModel; from safetensors.torch import load_file
         d=snapshot_download(SD,revision=REV,allow_patterns=['*.json','*.txt','*.safetensors'],local_files_only=True); ty=torch.float16; dev='cuda'
@@ -50,7 +51,7 @@ class SDPose:
         s.un(z.to(torch.float16),torch.tensor(999,device='cuda'),s.txt.expand(len(x),-1,-1),class_labels=s.e.expand(len(x),-1)); return s.c2(nm(s.c1(nm(s.up(s.keep[0].float())))))
     def __call__(s,items,batch=4):
         """items: [(picture, box)] -> 17 x (x, y, how sure) on the page"""
-        import torch,cv2,numpy as np; W,H=768,1024; SW=[0,2,1,4,3,6,5,8,7,10,9,12,11,14,13,16,15]; out=[]
+        import torch,cv2,numpy as np; W,H=576,768; SW=[0,2,1,4,3,6,5,8,7,10,9,12,11,14,13,16,15]; out=[]
         def cut(im,b): cx,cy=(b[0]+b[2])/2,(b[1]+b[3])/2; w,h=(b[2]-b[0])*1.25,(b[3]-b[1])*1.25; w,h=max(w,h*.75),max(h,w/.75); k=W/w; return cv2.warpAffine(im,np.float32([[k,0,W/2-cx*k],[0,k,H/2-cy*k]]),(W,H),flags=cv2.INTER_LINEAR if k>1 else cv2.INTER_AREA,borderValue=(255,255,255))[:,:,::-1],k,cx,cy
         with torch.no_grad():
             for i in range(0,len(items),batch):
@@ -137,7 +138,7 @@ def scan(files,again=False,sent=0,batch=8,bodies=True):
                 T['joints']+=time.time()-a
         [h.join() for h in H]
         if bad: raise bad[0]
-        nf=sum('sd' in q for p in P for q in p.get('figs',[])); s=time.time()-t; o=dict(format=FORMAT,file=f,models='final 2026-12 + SDPose',fit=2,bodies=bodies,provider='Modal',card=CARD,steps={k:round(T[k]+(T['eyes'] if k=='body' else 0),1) for k in('find','joints','body')},pages=P,seconds=round(s,1)); gzip.open(out+'.part','wt').write(json.dumps(o,separators=(',',':'))); os.replace(out+'.part',out); vol.commit(); done.append(dict(file=f,pages=len(P),poses=nf,seconds=round(s,1),**{k:round(v,1) for k,v in T.items()},**S_['meter'].between(t,t+s))); print(json.dumps(done[-1]),flush=True)
+        nf=sum('sd' in q for p in P for q in p.get('figs',[])); s=time.time()-t; o=dict(format=FORMAT,file=f,models='final 2026-12 + SDPose 576',fit=2,bodies=bodies,provider='Modal',card=CARD,steps={k:round(T[k]+(T['eyes'] if k=='body' else 0),1) for k in('find','joints','body')},pages=P,seconds=round(s,1)); gzip.open(out+'.part','wt').write(json.dumps(o,separators=(',',':'))); os.replace(out+'.part',out); vol.commit(); done.append(dict(file=f,pages=len(P),poses=nf,seconds=round(s,1),**{k:round(v,1) for k,v in T.items()},**S_['meter'].between(t,t+s))); print(json.dumps(done[-1]),flush=True)
     return dict(load=round(load,1) if cold else 0,wait=round(t0-sent,1) if sent else 0,at=t0,total=round(time.time()-t0,1),chapters=done)
 app=modal.App('manga-scan',image=image)
 @app.function(gpu=CARD,cpu=4,memory=24576,volumes={'/v':vol},timeout=86400,max_containers=1,retries=0,scaledown_window=20,restrict_modal_access=True)

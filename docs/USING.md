@@ -24,7 +24,7 @@ The chosen picture stands in the middle and the closest poses lie around it, fur
 
 - **Shapes** (left side, below the pages): Circles, Panels, Columns and Hexagons. Selecting one uses it at once and shows its variations beside it. On a phone: the Shape button at the top.
 - **Common poses** (side tab): the poses your library holds most of, with how many there are of each. Select one to start from it. The row at the bottom holds the top ones too; a small library shows seven drawn poses there instead.
-- **Click a pose** to see it large, for a closer look: Mirror, favorite, or open its page. **Shift-click** it to move it to the middle and find poses like it, at the same zoom. On a phone, tap it, then *Find poses like this*. Keyboard: Enter and Shift+Enter.
+- **Click a pose** to see it larger in a small window, next to the other poses: Mirror, favorite, or open its page. Click another pose and the window shows that one. Drag it by its top, change its size at the corner; it stays where you put it. Esc or a second click on the pose closes it. **Shift-click** it to move it to the middle and find poses like it, at the same zoom. On a phone, tap it, then *Find poses like this*. Keyboard: Enter and Shift+Enter.
 - **Match colors**: dark green 75% and up, green 55%, yellow 35%, grey below. The number compares poses only.
 - **Tune** (side tab): sliders for the ranking: arms, legs, torso and head, facing, page lines or 3D body, character, variety.
 - **Just trying** (first in the Library): a mix of pages from every series, other drawing styles and hard poses, sorted by how well the scan went. Cleared when the app closes. Add your own pictures to `sources/styles/`.
@@ -61,7 +61,7 @@ One page for everything that goes in. Choose a folder (one chapter, one series o
 
 Then pick where to find the poses: this Mac (free) or a rented Modal graphics card (`app/cloud.py` follows it, `code/cloud_scan.py` runs there). The page shows time and cost first, stops at your dollar limit, and asks before anything is scanned twice. The table `work` in app.db notes which machine scanned each chapter, how long each step took, and its pages, figures and poses; the table `machine` describes the machines. 
 
-**3D bodies on this Mac:** a cloud scan can read only the joints. That is about 13% cheaper, and this Mac then fits the 3D bodies, by its scan settings (about 1.2 seconds each on an M4). A pose can be found once its body is done. If the chapter had bodies already, they stay until then.
+**3D bodies on this Mac:** a cloud scan can read only the joints. That is about 20% cheaper (worked out, not measured), and this Mac then fits the 3D bodies, by its scan settings (about 1.2 seconds each on an M4). A pose can be found once its body is done. If the chapter had bodies already, they stay until then.
 
 Measured on 28 December 2026: 136 pages in 134 seconds, card 89% busy, about $0.83 for 1,000 pages with start-up.
 

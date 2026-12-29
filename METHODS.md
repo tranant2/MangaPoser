@@ -48,7 +48,7 @@ Did not help: figure outlines (SAM 2), a wider frame, softening the dots, whiten
 The model runs in two halves in the cloud, the first in half precision: same bodies to within a fraction of a degree.
 
 ## With a rented graphics card
-The cloud scan also runs **SDPose** (2025), which is too heavy for a laptop. On 232 figures it put 85% of joints in the right place, DWPose 80%; on 78 figures from 41 other series 89% and 81%. On the random figures, search then picked the closer pose 84% of the time instead of 81%.
+The cloud scan also runs **SDPose** (2025), which is too heavy for a laptop. On 232 figures it put 85% of joints in the right place, DWPose 80%; on 78 figures from 41 other series 89% and 81%. On the random figures, search then picked the closer pose 84% of the time instead of 81%. Since 29 December 2026 it reads the figures at 576 x 768 instead of 768 x 1024: 84% and 90% on the same two sets, a difference within chance, in half the time (0.12 instead of 0.25 seconds a figure).
 
 ## Who is who
 CCIP groups drawings that look alike, but it mixes up characters who look alike, such as twins and brothers. Names were therefore checked drawing by drawing, and names set by hand are never changed by a later scan.

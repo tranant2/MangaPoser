@@ -219,7 +219,8 @@ def nameall(d):
         i=int(k)-1; v=str(v).strip()[:60]
         if 0<=i<len(P) and v: a.execute('update person set name=? where id=?',(v,P[i]['id'])); n+=1
     cast.bump(a); a.commit(); a.close(); cast.group(sid); cast.apply(sid); return dict(castof(sid),named=n)      # numbers with the same name become one character
-PAGE=.99; MACPAGE=4.6; PRIOR=100      # tested seconds a page in the cloud and on an M-series Mac. They count as much as 100 pages, so your own scans soon outweigh them
+PAGE=.6; MACPAGE=4.6; PRIOR=100; FASTER='2026-12-29 10:20',.6      # cloud scans from before this moment read the joints from larger pictures, and count for that much of their time
+# tested seconds a page in the cloud and on an M-series Mac. They count as much as 100 pages, so your own scans soon outweigh them
 def kind(k):
     """new, part (started here), mac or cloud (finished there)"""
     return (k['by'] or 'mac') if k['p']>=100 else 'part' if k['p']>=50 else 'new'
@@ -241,7 +242,7 @@ def rates(L):
             q=kind(k); w=W.get(k['id'])
             if q not in T: continue
             z=T[q]; z['chapters']+=1; z['pages']+=k['pages']; z['poses']+=k['want']
-            if w and w['place']==q and w['sec']: (q=='cloud' and w['pace']!='part' or w['machine']==me and (w['pace'] or 'full')==pc) and D[q].append((k['pages'],w['sec'],x['id'],w['at']))
+            if w and w['place']==q and w['sec']: (q=='cloud' and w['pace']!='part' or w['machine']==me and (w['pace'] or 'full')==pc) and D[q].append((k['pages'],w['sec']*(FASTER[1] if q=='cloud' and (w['at'] or '')<FASTER[0] else 1),x['id'],w['at']))
     for p,d in(('mac',own*(3 if pc=='quiet' else 1)),('cloud',PAGE)): D[p].sort(key=lambda w:w[3],reverse=True); Z=learn([w[:3] for w in D[p]],d); T[p].update(page=Z['page'],sd=Z['sd'],n=Z['chapters'],series=Z['series'])
     return T
 def inline():
