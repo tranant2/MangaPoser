@@ -24,17 +24,18 @@ The chosen picture stands in the middle and the closest poses lie around it, fur
 
 - **Shapes** (left side, below the pages): Circles, Panels, Columns and Hexagons. Selecting one uses it at once and shows its variations beside it. On a phone: the Shape button at the top.
 - **Common poses** (side tab): the poses your library holds most of, with how many there are of each. Select one to start from it. The row at the bottom holds the top ones too; a small library shows seven drawn poses there instead.
+- **Click a pose** to see it large, for a closer look: Mirror, favorite, or open its page. **Shift-click** it to move it to the middle and find poses like it, at the same zoom. On a phone, tap it, then *Find poses like this*. Keyboard: Enter and Shift+Enter.
 - **Match colors**: dark green 75% and up, green 55%, yellow 35%, grey below. The number compares poses only.
 - **Tune** (side tab): sliders for the ranking: arms, legs, torso and head, facing, page lines or 3D body, character, variety.
 - **Just trying** (first in the Library): a mix of pages from every series, other drawing styles and hard poses, sorted by how well the scan went. Cleared when the app closes. Add your own pictures to `sources/styles/`.
 - **Light or Dark** (left side): follows your computer until you choose.
 - **Side tabs** on the right hold the options and how a figure was scanned.
-- **Library**: one cover per series. Inside: its main characters and chapters. Ring: dashed = not scanned, filling = in progress, tick = scanned. Select a dashed ring to scan that chapter.
+- **Library**: one cover per series. Inside: its main characters and chapters. Ring: dashed = not scanned, filling = in progress, tick = scanned. Select a dashed ring to scan that chapter, or *Select chapters* to scan some of them, here or in the cloud (Shift-click takes everything in between).
 - **Main characters**: only their poses are kept. The app picks whoever is in at least 3% of a series' poses (nobody is left out until there are 40). Select a face to turn someone on or off; nothing needs scanning again.
 - **Add**: *Just try it* (cleared when the app closes), or *Add to library*, with or without scanning. Each file becomes `library/<series>/Ch. N.cbz` and is checked for copies. Originals are only read.
 - **Check**: *Body fit*: select the parts that are off, once for a little, twice for wrong. *Closer pose*: pick which of two poses is closer. Answers are kept in `app.db`.
 - **Models**: which computer or card scanned what, how fast and at what cost; *Test this computer*; what each model does, its accuracy, memory and speed.
-- **Scanning** (side tab, or the ring at the bottom left): what the scan does now, Pause, speed and time of day.
+- **Scanning** (side tab, or the ring at the bottom left): what the scan does now, what is next in line, Pause, speed and time of day. What you choose to scan goes to the front of the line. If a paused line still holds other chapters, the app asks before it starts those too.
 
 On the first start `app/tidy.py` puts every chapter in `library/<series>/Ch. N.cbz` (old names are kept in `results/moved_files.json`) and adds the OpenMantra test manga (CC BY-NC 4.0, credit required; originals move to `sources/open-mantra`).
 Files made by the app: `app.db`, `Removed/` (chapters you removed), `cache/` (safe to delete while the app is closed).
@@ -58,7 +59,11 @@ Saving hand fits, names, actions and favorites only works on the claude.ai versi
 ## Import
 One page for everything that goes in. Choose a folder (one chapter, one series or a whole collection) and `app/collect.py` finds every series and chapter, leaves out what is already in the library and other versions of the same chapter, and shows a plan before adding anything. Clean .cbz files are cloned, so they take almost no extra space. If names look wrong, copy a short question for any AI and paste its answer back.
 
-Then pick where to find the poses: this Mac (free) or a rented Modal graphics card (`app/cloud.py` follows it, `code/cloud_scan.py` runs there). The page shows time and cost first, stops at your dollar limit, and asks before anything is scanned twice. The table `work` in app.db notes which machine scanned each chapter, how long each step took, and its pages, figures and poses; the table `machine` describes the machines. Measured on 28 December 2026: 136 pages in 134 seconds, card 89% busy, about $0.83 for 1,000 pages with start-up.
+Then pick where to find the poses: this Mac (free) or a rented Modal graphics card (`app/cloud.py` follows it, `code/cloud_scan.py` runs there). The page shows time and cost first, stops at your dollar limit, and asks before anything is scanned twice. The table `work` in app.db notes which machine scanned each chapter, how long each step took, and its pages, figures and poses; the table `machine` describes the machines. 
+
+**3D bodies on this Mac:** a cloud scan can read only the joints. That is about 13% cheaper, and this Mac then fits the 3D bodies, by its scan settings (about 1.2 seconds each on an M4). A pose can be found once its body is done. If the chapter had bodies already, they stay until then.
+
+Measured on 28 December 2026: 136 pages in 134 seconds, card 89% busy, about $0.83 for 1,000 pages with start-up.
 
 ### If the Mac crashes, sleeps or loses its connection
 **Cloud scan:** it runs on Modal's side, so it goes on and stops by itself at your limit (or after 24 hours). Open the app again: it reconnects and brings back what was finished meanwhile. The Import page shows how far it is. Closing the app doesn't stop the scan; the Stop button does. While chapters are still being sent, the Mac must stay on.

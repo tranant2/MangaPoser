@@ -24,17 +24,17 @@ def connect():
     if not cmd(): return False
     def go(): CK['busy']=True; subprocess.run(cmd()+['setup'],cwd=ROOT,stdin=subprocess.DEVNULL); CK['busy']=False; check(True)
     threading.Thread(target=go,daemon=True).start(); return True
-def start(files,cap,again,done,only_send=False):
-    """files: chapters to scan. done(volume file) is called after each one is in the library"""
+def start(files,cap,again,done,only_send=False,bodies=True):
+    """files: chapters to scan. bodies=False: only joints there, this computer fits the 3D bodies afterwards. done(volume file) is called after each one is in the library"""
     with L_:
         if ST['run'] and ST['run'].poll() is None: return False
         J=job()
         if not only_send and J and not J.get('over') and time.time()-J['at']<90000: back(done); return False      # one is still going on Modal: follow that one instead of paying for a second
-        os.makedirs(DIR,exist_ok=True); p=DIR+'/files.txt'; open(p,'w').write('\n'.join(files)); ST.update(found=0,left=0,files=files,step='start',n=0,total=len(files),spent=0.,cap=cap,error=None,log=[],done=False,file='',kind='send' if only_send else 'scan',sent=0,send=0,mb=0,mbs=0)
+        os.makedirs(DIR,exist_ok=True); p=DIR+'/files.txt'; open(p,'w').write('\n'.join(files)); ST.update(found=0,left=0,files=files,step='start',n=0,total=len(files),spent=0.,cap=cap,error=None,log=[],done=False,file='',kind='send' if only_send else 'scan',joints=not bodies,sent=0,send=0,mb=0,mbs=0)
         if not CK.get('env'): subprocess.run(cmd()+['environment','create','--restricted',ENV],cwd=ROOT,capture_output=True); CK['env']=True
         for x in('job.json','stop'):
             if os.path.exists(f'{DIR}/{x}') and not only_send: os.remove(f'{DIR}/{x}')
-        a=cmd()+['run','--detach','--env',ENV,ROOT+'/code/cloud_scan.py::main','--files',p,'--cap',str(cap)]+(['--again'] if again else [])
+        a=cmd()+['run','--detach','--env',ENV,ROOT+'/code/cloud_scan.py::main','--files',p,'--cap',str(cap)]+(['--again'] if again else [])+([] if bodies else ['--joints'])
         if only_send: a=cmd()[:-1]+['python',ROOT+'/code/cloud_send.py',p]
         ST['run']=launch(a)
     threading.Thread(target=follow,args=(ST['run'],done),daemon=True).start(); return True
@@ -151,6 +151,9 @@ def bodies(o):
         a.rollback(); raise
     finally: c.close(); a.close()
     return len(o['pages']),n
+def wait_here(vid):
+    """joints only came back: this computer fits the 3D bodies, when its scan settings say so. At the end of the line, and a paused line stays paused"""
+    a=app(); a.execute("insert or ignore into scan(volume_id,state,again,at) values(?,'wait',0,?)",(vid,time.time())); a.commit(); a.close()
 def put(path):
     """one scanned chapter into the library. Everything or nothing: if it fails half way, the library is as it was. Returns (pages, poses)"""
     import numpy as np; from models import iou; o=json.load(gzip.open(path,'rt')); f=o['file']; pack=store.pack_joints; c=main(True); V=c.execute('select id,series_id from volume where file=?',(f,)).fetchone()
@@ -166,7 +169,7 @@ def put(path):
     c=main(True); c.isolation_level=None; W=[]; np_=0
     try:
         c.execute('begin immediate'); F='select f.id from figure f join page p on p.id=f.page_id where p.volume_id=?'; ids=[(x[0],) for x in c.execute(F,(vid,))]      # from here on, all of it is saved or none of it
-        c.execute(f"delete from pose where source in('dwpose_l','sdpose','sam3d_body') and figure_id in({F})",(vid,)); c.execute(f'update figure set pose_chance=null where id in({F})',(vid,)); c.execute("delete from page_read where page_id in(select id from page where volume_id=?) and model not like 'copy%'",(vid,))
+        half=o.get('bodies') is False; keep="'dwpose_l','sdpose'"+('' if half else ",'sam3d_body'"); c.execute(f"delete from pose where source in({keep}) and figure_id in({F})",(vid,)); c.execute(f'update figure set pose_chance=null where id in({F})',(vid,)); c.execute("delete from page_read where page_id in(select id from page where volume_id=?) and model not like 'copy%'",(vid,))
         for n,p in enumerate(o['pages'],1):
             if p.get('bad'): continue
             ref=f"{f}::{p['name']}"; num=int(re.sub(r'\D','',p['name']) or n); same=c.execute('select id from page where sha256=? and file<>?',(p['sha'],ref)).fetchone(); r=c.execute('select id from page where file=?',(ref,)).fetchone()
@@ -179,16 +182,17 @@ def put(path):
             old=c.execute('select id,x0,y0,x1,y1 from figure where page_id=?',(pid,)).fetchall(); used=set()
             for q in p['figs']:
                 b=q['b']; cx,cy=(b[0]+b[2])/2,(b[1]+b[3])/2; pn=next((i for i,z in enumerate(p['panels']) if z[0]<=cx<=z[2] and z[1]<=cy<=z[3]),None); v=iou(b,[list(x)[1:] for x in old]) if old else np.zeros(1); k=int(v.argmax())
-                if v.max()>.9 and k not in used: used.add(k); fid=old[k][0]; c.execute('update figure set pose_chance=?,panel=coalesce(panel,?) where id=?',(q['p'],pn,fid)); c.execute("delete from pose where figure_id=? and source in('dwpose_l','sdpose','sam3d_body')",(fid,))
+                if v.max()>.9 and k not in used: used.add(k); fid=old[k][0]; c.execute('update figure set pose_chance=?,panel=coalesce(panel,?) where id=?',(q['p'],pn,fid)); c.execute(f"delete from pose where figure_id=? and source in({keep})",(fid,))
                 else: fid=c.execute('insert into figure(page_id,panel,x0,y0,x1,y1,detector,confidence,pose_chance) values(?,?,?,?,?,?,?,?,?)',(pid,pn,*b,'manga109_m + anime_person',q['c'],q['p'])).lastrowid
                 for s,z in(('dwpose_l',q['dw']),('sdpose',q.get('sd'))):
                     if z: c.execute('insert into pose(figure_id,source,joints,joint_conf) values(?,?,?,?)',(fid,s,pack(z),store.pack_conf([x[2] for x in z])))
                 if q.get('d'): D=q['d']; c.execute('insert into pose(figure_id,source,joints,facing,parts3d) values(?,?,?,?,?)',(fid,'sam3d_body',pack(q['k']),int(round(np.degrees(np.arctan2(D[1][0],D[1][2]))))%360,store.pack_parts(D))); np_+=1
                 if q.get('v'): W.append((fid,sid,None,store.pack_vec(base64.b64decode(q['v']))))
             c.execute('insert or replace into page_read(page_id,model) values(?,?)',(pid,'cloud 2026-12, SDPose'))
+        if half: c.execute(f"delete from pose where source='sam3d_body' and figure_id in({F} and f.pose_chance is null)",(vid,))      # a body of a figure that was not found again
         c.execute('commit')
     except Exception:
         if c.in_transaction: c.execute('rollback')
         raise
     finally: c.close()
-    cast.forget(ids); a=app(); a.executemany('delete from pose3d where figure_id=?',ids); a.executemany('insert or replace into who values(?,?,?,?)',W); a.execute('delete from scan where volume_id=?',(vid,)); a.execute("update import set state='done' where volume_id=? and state in('kept','reading','reading3d')",(vid,)); a.commit(); a.close(); worked(vid,'cloud',**ran(o)); finish([vid]); cast.group(sid); cast.apply(sid); I=added(); I[os.path.basename(path)]=os.path.getmtime(path); open(DIR+'/added.json','w').write(json.dumps(I)); return len(o['pages']),np_
+    cast.forget(ids); a=app(); a.executemany('delete from pose3d where figure_id=?',ids); a.executemany('insert or replace into who values(?,?,?,?)',W); a.execute('delete from scan where volume_id=?',(vid,)); a.execute("update import set state='done' where volume_id=? and state in('kept','reading','reading3d')",(vid,)); a.commit(); a.close(); worked(vid,'cloud',**ran(o),part=half); finish([vid]); cast.group(sid); cast.apply(sid); half and wait_here(vid); I=added(); I[os.path.basename(path)]=os.path.getmtime(path); open(DIR+'/added.json','w').write(json.dumps(I)); return len(o['pages']),np_
