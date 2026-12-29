@@ -139,7 +139,7 @@ def spread_out(f,n,size=16384):
 class Index:
     """every figure with a finished reading, held in memory in plain columns. It is filled in the background when the app starts. After that the databases
     keep a list of figures that changed (table news), and only those are read again. A figure keeps its position for as long as the app runs"""
-    def __init__(s): s.L=threading.Lock(); s.n=0; s.live=0; s.A={}; s.last=0; s.ver=0; s.liked=0; s.ready=False; s.dbs=None; s.where=None; s.vol={}; s.title={}; s.char={}; s.who={}; s.V=s.Vs=None; s.meta=Rows(s); s.filling=None; s.kept=None; one=lambda k:lambda i:s.pose([i])[k][0] if isinstance(i,int) else s.pose(i)[k]; s.X,s.D=Old(lambda:s.n,one(0)),Old(lambda:s.n,one(1)); s.ids=Old(lambda:s.live,lambda i:s.A['id'][i].tolist(),None,lambda:s.A['id'][:s.n].tolist() if s.n else []); s.pos=Old(lambda:s.live,lambda f:int(s.spot([f])[0]),s.find)
+    def __init__(s): s.L=threading.Lock(); s.n=0; s.live=0; s.A={}; s.last=0; s.ver=0; s.liked=0; s.ready=False; s.dbs=None; s.where=None; s.vol={}; s.title={}; s.char={}; s.who={}; s.V=s.Vs=None; s.meta=Rows(s); s.filling=None; s.kept=None; one=lambda k:lambda i:s.pose([i])[k][0] if not hasattr(i,'__len__') else s.pose(i)[k]; s.X,s.D=Old(lambda:s.n,one(0)),Old(lambda:s.n,one(1)); s.ids=Old(lambda:s.live,lambda i:s.A['id'][i].tolist(),None,lambda:s.A['id'][:s.n].tolist() if s.n else []); s.pos=Old(lambda:s.live,lambda f:int(s.spot([f])[0]),s.find)
     def __len__(s): return s.live
     # ---------- filling
     def room(s,n):
@@ -225,9 +225,8 @@ class Index:
         """take in what changed. The first time, wait a moment for the background to read everything, and go on with what is there when that takes longer"""
         if not s.ready:
             with _fl:
-                if not(s.filling and s.filling.is_alive()): s.filling=threading.Thread(target=s.fill,daemon=True); s.filling.start()
-            t=time.time()
-            while not s.ready and s.filling.is_alive() and (not s.n or time.time()-t<2.5): time.sleep(.02)
+                if not(s.filling and s.filling.is_alive()): s.filling=threading.Thread(target=s.fill,daemon=True); s.began=time.time(); s.filling.start()
+            while not s.ready and s.filling.is_alive() and (not s.n or time.time()-s.began<2.5): time.sleep(.02)
             return
         if not s.L.acquire(blocking=force): return
         try:

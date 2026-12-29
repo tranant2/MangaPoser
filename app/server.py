@@ -332,7 +332,7 @@ def wall(q):
     IX.refresh(); k=filt(q); o=int(q.get('from',0)); n=min(1200,int(q.get('n',60))); c=q.get('center'); mid=None; key=tuple(sorted((x,y) for x,y in q.items() if x not in('from','n'))); at=(IX.ver,IX.liked if q.get('fav') else 0)      # someone who scrolls on keeps the order they began with
     with _wl:
       if key not in _w or o==0 and _w[key][0]!=at:
-        while len(_w)>=8: _w.pop(next(iter(_w)))
+        while len(_w)>=5: _w.pop(next(iter(_w)))
         T={x:min(2.,max(-1. if x=='chr' else 0.,float(q['t_'+x]))) for x in TUNE if q.get('t_'+x)}; T['depth']=min(1.,T.get('depth',TUNE['depth'])); vary=T.get('vary',TUNE['vary'])
         if c and c[0]=='t': f=tryfig(c); R=IX.rank(fm_flat(f),f['d'],k,T=T) if f.get('d') else []
         elif c: i=IX.find(int(c)); R=IX.near(i,k,T,True) if i is not None else []

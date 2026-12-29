@@ -40,6 +40,10 @@ The database stores this as 13 joints + facing + depth tags. The 21 values are w
 
 `stance` and `arms` are for filtering only; the matcher doesn't use them.
 
+What a model read (`dwpose_l`, `sdpose`, `sam3d_body`) is kept as small binary numbers, exactly as precise as before: `joints` in tenths of a pixel, `joint_conf` in hundredths, `parts3d` in thousandths. What a person or the AI by eye entered stays readable text. `app/store.py` packs and unpacks all of it and describes the format.
+
+The table `news` in both databases lists figures that changed, so the search only reads those again. It fills itself.
+
 ## Figure (`figure`)
 page, panel number, box (x0 y0 x1 y1) used for the live crop, detector and its confidence, character, crop (bust, waist up, knees up, full body), action, favorite, note, who filled in the text fields.
 
