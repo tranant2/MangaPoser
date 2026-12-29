@@ -52,13 +52,16 @@ def back(done):
     if waiting(): add(done)
     if live: threading.Thread(target=follow,args=(ST['run'],done),daemon=True).start(); return
     def look():
-        c=main(); L=[r[0] for r in c.execute("select v.file from volume v where v.file like '%.cbz' and not exists(select 1 from page p join page_read r on r.page_id=p.id where p.volume_id=v.id)") if not os.path.exists(f'{DIR}/{key(r[0])}.json.gz')]; c.close()
+        c=main(); L=[r[0] for r in c.execute("select file from volume where file like '%.cbz'")]; R={r[0] for r in c.execute("select v.file from volume v where exists(select 1 from page p join page_read r on r.page_id=p.id where p.volume_id=v.id and r.model not like 'copy%')")}; c.close()
         if not L: return
         os.makedirs(DIR,exist_ok=True); open(DIR+'/want.txt','w').write('\n'.join(L)); P=run(DIR+'/want.txt')
         for l in P.stdout:
             if not l.startswith('@{'): continue
             f=json.loads(l[1:]).get('file')
-            try: put(f'{DIR}/{key(f)}.json.gz'); done(f); ST['found']+=1
+            try:
+                p=f'{DIR}/{key(f)}.json.gz'
+                if f in R and not json.load(gzip.open(p,'rt')).get('refit'): I=added(); I[os.path.basename(p)]=os.path.getmtime(p); open(DIR+'/added.json','w').write(json.dumps(I)); continue      # already read here
+                put(p); f in R or (done(f),ST.update(found=ST['found']+1))
             except Exception as x: print('cloud import',repr(x),flush=True)      # it stays in the waiting list
         P.wait()
     threading.Thread(target=look,daemon=True).start()

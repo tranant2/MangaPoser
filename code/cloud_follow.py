@@ -62,13 +62,14 @@ def follow(vol,call,job,say,nap=3):
     if end in('failed','lost') or bad: say(error=f"{len(bad)} chapter{'s' if len(bad)!=1 else ''} could not be scanned. The first: {bad[0]}" if bad else 'Modal ended the scan early. Start it again: finished chapters are kept, and it goes on with the rest.')
     say(step='done' if end=='lost' else {'failed':'done'}.get(end,end),n=n,total=job['total'],left=left,spent=round(r['spent'],2))
 def collect(vol,L,say):
-    """chapters that were finished on Modal but never arrived here"""
-    try: H={os.path.basename(e.path) for e in vol.listdir('/results')}
+    """chapters that were finished on Modal but never arrived here, or were improved there since"""
+    try: H={os.path.basename(e.path):e.mtime for e in vol.listdir('/results')}
     except Exception as e:
         if missing(e): return
         raise
     for f in L:
-        if key(f)+'.json.gz' in H: bring(vol,f); say(step='found',file=f)
+        k=key(f)+'.json.gz'; p=f'{DIR}/{k}'
+        if k in H and (not os.path.exists(p) or H[k]>os.path.getmtime(p)): bring(vol,f); say(step='found',file=f)
 if __name__=='__main__':
     import modal; say=lambda **k:print('@'+json.dumps(k),flush=True); env=os.environ.get('MODAL_ENVIRONMENT') or 'manga-gpu'; vol=modal.Volume.from_name(VOL,environment_name=env)
     try:
