@@ -1,6 +1,7 @@
 """Scan chapters on a rented Modal graphics card and bring the results back. The app's Cloud page runs this for you; by hand:
-    uv run --no-sync --with modal modal run --env manga-gpu code/cloud_scan.py --only "Cardcaptor" --chapters 3 --cap 1
+    uv run --no-sync --with modal modal run --detach --env manga-gpu code/cloud_scan.py --only "Cardcaptor" --chapters 3 --cap 1
 It sends the chosen chapters (once), scans them, and saves one small file for each in cache/cloud/. The app then imports those.
+The scan runs on Modal's side (see batch below). If this Mac stops, code/cloud_follow.py reconnects to it.
 --cap is dollars: when the card time used reaches it, no more chapters are started. Finished chapters are never paid for twice."""
 import os,sys,json,modal
 MODELS={'manga_detector_m.onnx':('deepghs/manga109_yolo','v2023.12.07_m_yv11/model.onnx'),'dwpose_l_384.onnx':('yzd-v/DWPose','dw-ll_ucoco_384.onnx'),'ccip_model_feat.onnx':('deepghs/ccip_onnx','ccip-caformer-24-randaug-pruned/model_feat.onnx'),'anime_person.onnx':('deepghs/anime_person_detection','person_detect_v1.3_s/model.onnx'),'sam3d_body.onnx':('gok11/sam-3d-body-onnx','sam-3d-body-vith-body.onnx')}
@@ -103,35 +104,44 @@ def scan(files,again=False,sent=0,batch=8):
         nf=sum('sd' in q for p in P for q in p.get('figs',[])); s=time.time()-t; o=dict(format=FORMAT,file=f,models='final 2026-12 + SDPose',pages=P,seconds=round(s,1)); gzip.open(out+'.part','wt').write(json.dumps(o,separators=(',',':'))); os.replace(out+'.part',out); vol.commit(); done.append(dict(file=f,pages=len(P),poses=nf,seconds=round(s,1),**{k:round(v,1) for k,v in T.items()},**S_['meter'].between(t,t+s))); print(json.dumps(done[-1]),flush=True)
     return dict(load=round(load,1) if cold else 0,wait=round(t0-sent,1) if sent else 0,at=t0,total=round(time.time()-t0,1),chapters=done)
 app=modal.App('manga-scan',image=image)
-@app.function(gpu=CARD,cpu=4,memory=24576,volumes={'/v':vol},timeout=3600,max_containers=1,retries=0,scaledown_window=20,restrict_modal_access=True)
-def cloud(file,again=False,sent=0): return scan([file],again,sent)
+@app.function(gpu=CARD,cpu=4,memory=24576,volumes={'/v':vol},timeout=86400,max_containers=1,retries=0,scaledown_window=20,restrict_modal_access=True)
+def batch(job,files,cap,redo,sent=0):
+    """a whole scan, run on Modal's side: it goes on when your Mac sleeps, crashes or loses its connection, and stops by itself at the limit.
+    How far it is goes into /jobs/<job>.json. If Modal moves it to another machine, it starts again after the last finished chapter"""
+    import time,traceback; p=f'/v/jobs/{job}.json'; os.makedirs('/v/jobs',exist_ok=True); rate=RATE[CARD]+EXTRA; t0=time.time(); redo=set(redo)
+    try: J=json.load(open(p))
+    except (OSError,ValueError): J=dict(done=[],bad=[],spent=20*rate,starts=0,card=CARD,wait=round(t0-sent,1) if sent else 0)
+    if J.get('end'): return J['end']
+    if J['starts']: J['spent']+=min(1800,max(0,t0-J['t']))*rate      # the part that was lost still cost money
+    base=J['spent']; J['starts']+=1
+    def keep(**k):
+        J.update(k,t=time.time(),spent=base+(time.time()-t0)*rate); open(p+'.part','w').write(json.dumps(J)); os.replace(p+'.part',p); vol.commit()
+    keep(now=''); had={c['file'] for c in J['done']}|set(J['bad']); row=0
+    if J['starts']>6: keep(end='failed'); return 'failed'
+    for f in files:
+        if f in had: continue
+        if J['spent']>=cap: keep(end='cap'); return 'cap'
+        try: o=scan([f],f in redo); J['done'].append(o['chapters'][0]); J['load']=J.get('load',0)+o['load']; row=0
+        except Exception: traceback.print_exc(); J['bad'].append(f); row+=1
+        keep(now=f)
+        if row>=3: keep(end='failed'); return 'failed'      # not one bad chapter, but something broken: stop paying
+    keep(end='done'); return 'done'
 @app.local_entrypoint()
 def main(only='',chapters:int=0,cap:float=1.,files='',again:bool=False):
     """files: a text file with one path a line (the app writes it). Prints one JSON line for every step, which the app reads"""
-    import glob,subprocess,time; r=os.path.dirname(os.path.dirname(os.path.abspath(__file__))); say=lambda **k:print('@'+json.dumps(k),flush=True); os.makedirs(r+'/cache/cloud',exist_ok=True)
+    import glob,time; r=os.path.dirname(os.path.dirname(os.path.abspath(__file__))); say=lambda **k:print('@'+json.dumps(k),flush=True)
     L=[x.strip() for x in open(files)] if files else sorted(os.path.relpath(p,r) for p in glob.glob(r+'/library/*/*.cbz') if only.lower() in p.lower()); L=[x for x in L if x and os.path.exists(f'{r}/{x}')]; L=L[:chapters] if chapters else L
     if not L: say(error='No chapters to scan.'); return
-    sys.path.insert(0,r+'/code'); from cloud_send import send
-    def size(p):
-        try: return {e.path:e.size for e in vol.listdir(p)}
-        except Exception: return {}
+    sys.path.insert(0,r+'/code'); from cloud_send import send; import cloud_follow as F; os.makedirs(F.DIR,exist_ok=True)
+    for x in(F.JOB,F.STOP): os.path.exists(x) and os.remove(x)
     new=send(vol,L,r,lambda **k:say(total=len(L),**k))
     with vol.batch_upload(force=True) as b: [b.put_file(f'{r}/code/{x}','/code/'+x) for x in('models.py','final_model.json')]
-    def bring(f):
-        k=key(f)+'.json.gz'; p=f'{r}/cache/cloud/{k}'
-        with open(p+'.part','wb') as o: [o.write(c) for c in vol.read_file('/results/'+k)]
-        os.replace(p+'.part',p)
-    say(step='start',card=CARD); rate=RATE[CARD]+EXTRA; spent=n=0; there=set() if again else {os.path.basename(p) for p in size('/results')}
-    for f in [x for x in L if x not in new and key(x)+'.json.gz' in there]: bring(f); n+=1; say(step='chapter',file=f,n=n,total=len(L),spent=0)      # scanned before: just bring it back, no card needed
-    left=[x for x in L if x in new or key(x)+'.json.gz' not in there]; Q=[]; end=None; G=dict(wait=0.,load=0.,between=0.,work=0.,busy=0.,idle=0.,watts=0.,memory=0.,of=0,pages=0,poses=0)
-    while left or Q:
-        while left and len(Q)<2 and spent<cap: f=left.pop(0); Q.append((f,cloud.spawn(f,again or f in new,time.time())))      # one scanning, one waiting its turn, so the card has no gap between chapters
-        if spent>=cap and (Q or left):
-            [q.cancel() for _,q in Q]; say(step='cap',left=len(left)+len(Q),spent=round(spent,2)); break
-        f,q=Q.pop(0); o=q.get(); c=o['chapters'][0]; gap=0 if o['load'] or end is None else max(0,o['at']-end); end=o['at']+o['total']; G['load']+=o['load']; G['between']+=min(gap,20)
-        if o['load']: G['wait']+=o['wait']
-        spent+=(o['total']+min(gap,20)+(20 if o['load'] else 0))*rate; n+=1; bring(f)      # the card also stays on for 20 seconds at the end
-        if 'busy' in c: w=c['seconds']; G.update({k:G[k]+c[k]*w for k in('busy','idle','watts')},work=G['work']+w,memory=max(G['memory'],c['memory']),of=c['of'],pages=G['pages']+c['pages'],poses=G['poses']+c['poses'])
-        say(step='chapter',file=f,n=n,total=len(L),spent=round(spent,3),**{k:c[k] for k in('pages','poses','seconds') if k in c})
-    if G['work']: w=G['work']; say(meter={**{k:round(v,1) for k,v in G.items()},**{k:round(G[k]/w) for k in('busy','idle','watts')},'card':CARD,'spent':round(spent,3),'at':time.strftime('%Y-%m-%d')})
-    if n==len(L): say(step='done',n=n,spent=round(spent,2))
+    say(step='start',card=CARD); n=0
+    try: there=set() if again else {os.path.basename(e.path) for e in vol.listdir('/results')}
+    except Exception: there=set()
+    for f in [x for x in L if x not in new and key(x)+'.json.gz' in there]: F.bring(vol,f); n+=1; say(step='chapter',file=f,n=n,total=len(L),spent=0)      # scanned before: just bring it back, no card needed
+    left=[x for x in L if x in new or key(x)+'.json.gz' not in there]
+    if not left: say(step='done',n=n,spent=0); return
+    if os.path.exists(F.STOP): os.remove(F.STOP); say(step='stopped',n=n,left=len(left),spent=0); return
+    say(step='start'); job=dict(id=time.strftime('%Y%m%d-%H%M%S'),files=left,pre=n,total=len(L),cap=cap,got=[],rate=RATE[CARD]+EXTRA,at=time.time()); call=batch.spawn(job['id'],left,cap,left if again else [x for x in left if x in new],time.time()); job['call']=call.object_id; F.save(job)
+    F.follow(vol,call,job,say)

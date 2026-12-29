@@ -254,6 +254,11 @@ def gpustate():
     except Exception: o['can']=False
     return o
 GT=dict(run=None)
+def left_over():
+    """a graphics chip test that was cut off, by a crash for example: clean up, so the page doesn't say it is still running"""
+    if os.path.exists(CACHE+'/gpu_now.json'):
+        os.remove(CACHE+'/gpu_now.json')
+        if not os.path.exists(CACHE+'/gpu.json'): shutil.rmtree(CACHE+'/coreml',ignore_errors=True)
 _nv=[]
 def nvidia():
     """a computer with its own NVIDIA card, and the matching onnxruntime, scans with that"""
@@ -570,14 +575,15 @@ if True:
 if __name__=='__main__':
     try: srv=S(('0.0.0.0',A.port),H)
     except OSError: print(f'The app is already running. Open http://localhost:{A.port}'); webbrowser.open(f'http://localhost:{A.port}') if not A.no_open else None; sys.exit()
-    setup(); cast.tables(); collect.tables(); tidy.run(); [os.remove(p) for p in glob.glob(LIB+'/*/.*.part')]; register(); relook(); shutil.rmtree(STAGE,ignore_errors=True); shutil.rmtree(CACHE+'/try',ignore_errors=True); shutil.rmtree(HERE+'/web',ignore_errors=True); a=app(); a.execute('delete from try'); a.execute("update import set state='failed',note='The app was closed while copying. Add it again.' where state='copying'"); a.commit(); w=a.execute("select (select count(*) from scan)+(select count(*) from import where state in('reading','reading3d'))+(select count(*) from now)+(select count(*) from pose3d)").fetchone()[0]; a.close(); threading.Thread(target=watchdog,daemon=True).start(); cloud.backfill(); nvidia(); collect.state()['left'] and (collect.ST.update(step='add'),collect.run()); threading.Thread(target=IX.refresh,daemon=True).start()
+    setup(); cast.tables(); collect.tables(); tidy.run(); [os.remove(p) for p in glob.glob(LIB+'/*/.*.part')]; register(); relook(); shutil.rmtree(STAGE,ignore_errors=True); shutil.rmtree(CACHE+'/try',ignore_errors=True); shutil.rmtree(HERE+'/web',ignore_errors=True); a=app(); a.execute('delete from try'); a.execute("update import set state='failed',note='The app was closed while copying. Add it again.' where state='copying'"); a.commit(); w=a.execute("select (select count(*) from scan)+(select count(*) from import where state in('reading','reading3d'))+(select count(*) from now)+(select count(*) from pose3d)").fetchone()[0]; a.close(); threading.Thread(target=watchdog,daemon=True).start(); cloud.backfill(); nvidia(); left_over(); cloud.back(lambda f:_w.clear()); collect.state()['left'] and (collect.ST.update(step='add'),collect.run()); threading.Thread(target=IX.refresh,daemon=True).start()
     worker()      # also sorts characters in anything scanned before
     print(f'\nManga pose finder is running.\n  On this Mac:  http://localhost:{A.port}'); print(f'  On your MacBook, same Wi-Fi:  http://{name}.local:{A.port}   or   http://{ip}:{A.port}'); print('Keep this window open. Press Ctrl+C to stop.\n',flush=True)
     if not A.no_open: webbrowser.open(f'http://localhost:{A.port}')
     signal.signal(signal.SIGTERM,lambda *_:sys.exit())
+    if hasattr(signal,'SIGHUP'): signal.signal(signal.SIGHUP,lambda *_:sys.exit())      # the Terminal window was closed
     try: srv.serve_forever()
     except(KeyboardInterrupt,SystemExit): pass
     finally:
         if W and W.poll() is None: W.terminate()
-        shutil.rmtree(CACHE+'/try',ignore_errors=True); cloud.stop(); collect.stop()
-        print('Stopped. Everything is saved.')
+        shutil.rmtree(CACHE+'/try',ignore_errors=True); GT['run'] and GT['run'].poll() is None and GT['run'].terminate(); on=cloud.leave(); collect.stop()
+        print('Stopped. Everything is saved.'+(' The cloud scan goes on at Modal, up to your limit. Open the app again to bring it back.' if on else ''))

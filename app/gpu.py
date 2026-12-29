@@ -1,7 +1,9 @@
 """Does this computer's own graphics chip help? Every model is run on the processor and on the graphics chip, each in a process of its own,
-with the same figure. The chip is only used for a model when it is clearly faster and gives the same answer. The result is kept in cache/gpu.json"""
-import os,sys,json,time,subprocess; HERE=os.path.dirname(os.path.abspath(__file__)); ROOT=os.environ.get('MANGA_ROOT') or os.path.dirname(HERE); sys.path[:0]=[HERE,ROOT+'/code']
+with the same figure. A model that would need more memory than this computer can spare is stopped or not tried at all: on 28 December 2026 the 3D model
+took 15 GB on a 16 GB Mac, and macOS froze and restarted. The chip is only used for a model when it is clearly faster and gives the same answer. The result is kept in cache/gpu.json"""
+import os,sys,json,time,subprocess,shutil; HERE=os.path.dirname(os.path.abspath(__file__)); ROOT=os.environ.get('MANGA_ROOT') or os.path.dirname(HERE); sys.path[:0]=[HERE,ROOT+'/code']
 OUT=ROOT+'/cache/gpu.json'; NOW=ROOT+'/cache/gpu_now.json'; M=[('manga_detector_m.onnx','Finding figures'),('anime_person.onnx','Finding figures on covers'),('dwpose_l_384.onnx','Marking joints'),('ccip_model_feat.onnx','Telling characters apart'),('sam3d_body.onnx','Fitting 3D bodies')]
+BIG={'sam3d_body.onnx':32}; DISK=12e9      # GB of memory a computer needs before the graphics chip is tried with this model; disk that must stay free
 def ways():
     import onnxruntime as o; A=o.get_available_providers()
     if 'CUDAExecutionProvider' in A: return [['CUDAExecutionProvider',{}]]
@@ -31,23 +33,44 @@ def same(f,a,b,box):
     if f=='ccip_model_feat.onnx': return bool(a@b/np.linalg.norm(a)/np.linalg.norm(b)>.995)
     return bool(np.degrees(np.arccos(np.clip((a*b).sum(1),-1,1))).mean()<2)
 def one(f,way,s,limit):
-    try: r=subprocess.run([sys.executable,os.path.abspath(__file__),'one',f,json.dumps(way),*map(json.dumps,s)],capture_output=True,text=True,timeout=limit); l=next((x for x in r.stdout.splitlines() if x.startswith('@')),None); return json.loads(l[1:]) if l else None
-    except subprocess.TimeoutExpired: return None
+    """watched all the time, and stopped as soon as it takes too much. None: it failed. 'big': it was stopped"""
+    import tempfile; from core import tight; top=memory()*.4; end=time.time()+limit; big=False
+    with tempfile.TemporaryFile('w+') as o:
+        P=subprocess.Popen([sys.executable,os.path.abspath(__file__),'one',f,json.dumps(way),*map(json.dumps,s)],stdout=o,stderr=subprocess.DEVNULL)
+        try:
+            while P.poll() is None:
+                time.sleep(.5); big=used(P.pid)>top or shutil.disk_usage(ROOT).free<DISK/2 or bool(tight())
+                if big or time.time()>end: break
+        finally:
+            if P.poll() is None: P.kill(); P.wait()
+        if big: return 'big'
+        o.seek(0); l=next((x for x in o if x.startswith('@')),None); return json.loads(l[1:]) if l else None
+def used(pid):
+    """memory of a process now, in bytes"""
+    try: return int(subprocess.run(['ps','-o','rss=','-p',str(pid)],capture_output=True,text=True,timeout=5).stdout or 0)*1024
+    except Exception: return 0
+def memory():
+    try: return os.sysconf('SC_PAGE_SIZE')*os.sysconf('SC_PHYS_PAGES')
+    except (ValueError,OSError): return 8e9
 def test():
     say=lambda **k:json.dump(k,open(NOW,'w')); W=ways(); s=sample(); R={}
     if not W or not s: json.dump(dict(at=time.strftime('%Y-%m-%d'),models={},none=not W),open(OUT,'w')); return
-    try: ram=os.sysconf('SC_PAGE_SIZE')*os.sysconf('SC_PHYS_PAGES')/1e9
-    except (ValueError,OSError): ram=8
+    ram=memory()/1e9
+    if shutil.disk_usage(ROOT).free<DISK: json.dump(dict(at=time.strftime('%Y-%m-%d'),models={},note='The test needs 12 GB of free disk space.'),open(OUT,'w')); return
     L=[m for m in M if os.path.exists(f'{ROOT}/models/{m[0]}')]
     for i,(f,n) in enumerate(L):
-        say(n=i,total=len(L),what=n); c=one(f,['CPUExecutionProvider',{}],s,600); b=None; why='could not run on the graphics chip'
+        say(n=i,total=len(L),what=n)
+        if ram<BIG.get(f,0)*.95 and W[0][0]=='CoreMLExecutionProvider': R[f]=dict(name=n,cpu=None,gpu=None,use=False,way=None,why=f'needs a computer with {BIG[f]} GB of memory'); continue
+        c=one(f,['CPUExecutionProvider',{}],s,600); b=None; why='could not run on the graphics chip'
         for w in W:
             g=one(f,w,s,900)
-            if not g or not c: continue
+            if g=='big': why='needs too much memory'; break
+            if not g or not c or c=='big': continue
             if not same(f,c['a'],g['a'],s[1]): why='gave a different answer'; continue
             if g['mem']>ram*.6: why='needs too much memory'; continue
             if not b or g['t']<b[0]: b=(g['t'],w)
-        use=bool(b and b[0]<c['t']/1.2); R[f]=dict(name=n,cpu=c and round(c['t'],3),gpu=b and round(b[0],3),use=use,way=b[1] if use else None,why='' if use else 'was not faster' if b else why)
+        use=bool(b and c!='big' and b[0]<c['t']/1.2); R[f]=dict(name=n,cpu=round(c['t'],3) if c and c!='big' else None,gpu=b and round(b[0],3),use=use,way=b[1] if use else None,why='' if use else 'was not faster' if b else why)
+    if not any(x['use'] for x in R.values()): shutil.rmtree(ROOT+'/cache/coreml',ignore_errors=True)      # gigabytes that nothing would use
     json.dump(dict(at=time.strftime('%Y-%m-%d'),models=R),open(OUT+'.part','w')); os.replace(OUT+'.part',OUT)
 if __name__=='__main__':
     if sys.argv[1:2]==['one']: child(sys.argv[2],sys.argv[3],json.loads(sys.argv[4]),json.loads(sys.argv[5]))

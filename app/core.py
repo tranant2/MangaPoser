@@ -10,6 +10,16 @@ def pace():
 def holding():
     try: f=CACHE+'/pace_now'; return open(f).read() if time.time()-os.path.getmtime(f)<40 else ''
     except OSError: return ''
+_t=[0,'']
+def tight():
+    """a reason for the heavy work to wait before this computer runs out of memory or disk, or ''"""
+    if time.time()-_t[0]<8: return _t[1]
+    import shutil; w=''
+    if shutil.disk_usage(ROOT).free<4e9: w='Waiting: this disk is almost full'
+    elif sys.platform=='darwin':
+        try: w='Waiting: this Mac is short of memory' if int(subprocess.run(['/usr/sbin/sysctl','-n','kern.memorystatus_vm_pressure_level'],capture_output=True,text=True,timeout=3).stdout)>=4 else ''
+        except Exception: pass
+    _t[:]=[time.time(),w]; return w
 def worked(vid,place,sec,cost=0,new=False):
     """note where a chapter was scanned and how long it took. This is what the comparison on the Import page counts"""
     a=app()

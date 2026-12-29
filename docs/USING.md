@@ -57,9 +57,18 @@ One page for everything that goes in. Choose a folder (one chapter, one series o
 
 Then pick where to find the poses: this Mac (free) or a rented Modal graphics card (`app/cloud.py` follows it, `code/cloud_scan.py` runs there). The page shows time and cost first, stops at your dollar limit, and asks before anything is scanned twice. The table `work` in app.db notes where each chapter was scanned and how long it took. Measured on 28 December 2026: 136 pages in 134 seconds, card 89% busy, about $0.83 for 1,000 pages with start-up.
 
+### If the Mac crashes, sleeps or loses its connection
+**Cloud scan:** it runs on Modal's side, so it goes on and stops by itself at your limit (or after 24 hours). Open the app again: it reconnects and brings back what was finished meanwhile. The Import page shows how far it is. Closing the app doesn't stop the scan; the Stop button does. While chapters are still being sent, the Mac must stay on.
+
+**Scan on this Mac:** open the app again. It carries on with the chapter it was reading.
+
+By hand, from this folder: `MODAL_ENVIRONMENT=manga-gpu uv run --no-sync --with modal python code/cloud_follow.py` reconnects (`cache/cloud/job.json` remembers the scan), and [modal.com/apps](https://modal.com/apps) shows what is running and costing money.
+
+Scanning on this Mac waits when less than 4 GB of disk is free or macOS reports that memory is very short.
+
 Send library to the cloud (`code/cloud_send.py`) only uploads, a few chapters at a time, and carries on where it stopped. Estimates learn from every finished chapter: a mean and a standard deviation for each place and speed, and a series with scans of its own gets its own number.
 
-Scanning here can be Full or Quiet, at any time, only while nobody uses the Mac, or at night. Quiet asks macOS to run it on the efficiency cores and rests between poses. `app/gpu.py` tests whether this computer's graphics chip helps, model by model, and `cache/gpu.json` keeps the answer.
+Scanning here can be Full or Quiet, at any time, only while nobody uses the Mac, or at night. Quiet asks macOS to run it on the efficiency cores and rests between poses. `app/gpu.py` tests whether this computer's graphics chip helps, model by model, and `cache/gpu.json` keeps the answer. It stops a model that takes more than 40% of the memory, and only tries the 3D model on Macs with 32 GB or more: on a 16 GB Mac it took 15 GB, and macOS restarted.
 
 ## Characters
 CCIP (a model that runs here) decides which figures are the same character. It doesn't know names: you type them, or an AI looks them up from a numbered picture. A name belongs to the character, so new chapters pick it up, and names stay when chapters are scanned again. Figures you move by hand are remembered in the table `pin` in app.db and never changed by the app.

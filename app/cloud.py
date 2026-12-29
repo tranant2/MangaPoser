@@ -1,8 +1,9 @@
 """Scanning on a rented Modal graphics card, from the app. code/cloud_scan.py does the work there; this starts it, follows it, and puts the results in the library.
+The scan runs on Modal's side. If the app closes or this Mac stops, it goes on there up to your limit, and back() picks it up at the next start.
 Your Modal sign-in stays with Modal's own program (~/.modal.toml). The app never sees it."""
 import gzip,base64,shutil; from core import *; import cast
 SECOND=.000553+4*.0000131+24*.00000222; ENV='manga-gpu';      # dollars a second for an L40S with 4 cores and 24 GB
-DIR=CACHE+'/cloud'; ST=dict(run=None,step='',n=0,total=0,spent=0.,cap=0.,error=None,log=[],done=False); CK=dict(at=0,ok=None,busy=False); L_=threading.Lock()
+DIR=CACHE+'/cloud'; ST=dict(run=None,step='',n=0,total=0,spent=0.,cap=0.,error=None,log=[],done=False,found=0); CK=dict(at=0,ok=None,busy=False); L_=threading.Lock()
 def cmd():
     for u in(shutil.which('uv'),os.path.expanduser('~/.local/bin/uv'),'/opt/homebrew/bin/uv','/usr/local/bin/uv'):
         if u and os.path.exists(u): return [u,'run','--no-sync','--with','modal','modal']
@@ -24,30 +25,66 @@ def start(files,cap,again,done,only_send=False):
     """files: chapters to scan. done(volume file) is called after each one is in the library"""
     with L_:
         if ST['run'] and ST['run'].poll() is None: return False
-        os.makedirs(DIR,exist_ok=True); p=DIR+'/files.txt'; open(p,'w').write('\n'.join(files)); ST.update(files=files,step='start',n=0,total=len(files),spent=0.,cap=cap,error=None,log=[],done=False,file='',kind='send' if only_send else 'scan',sent=0,send=0,mb=0,mbs=0)
+        J=job()
+        if not only_send and J and not J.get('over') and time.time()-J['at']<90000: back(done); return False      # one is still going on Modal: follow that one instead of paying for a second
+        os.makedirs(DIR,exist_ok=True); p=DIR+'/files.txt'; open(p,'w').write('\n'.join(files)); ST.update(found=0,left=0,files=files,step='start',n=0,total=len(files),spent=0.,cap=cap,error=None,log=[],done=False,file='',kind='send' if only_send else 'scan',sent=0,send=0,mb=0,mbs=0)
         if not CK.get('env'): subprocess.run(cmd()+['environment','create','--restricted',ENV],cwd=ROOT,capture_output=True); CK['env']=True
-        a=cmd()+['run','--env',ENV,ROOT+'/code/cloud_scan.py','--files',p,'--cap',str(cap)]+(['--again'] if again else [])
+        for x in('job.json','stop'):
+            if os.path.exists(f'{DIR}/{x}') and not only_send: os.remove(f'{DIR}/{x}')
+        a=cmd()+['run','--detach','--env',ENV,ROOT+'/code/cloud_scan.py','--files',p,'--cap',str(cap)]+(['--again'] if again else [])
         if only_send: a=cmd()[:-1]+['python',ROOT+'/code/cloud_send.py',p]
-        ST['run']=subprocess.Popen((['caffeinate','-i'] if sys.platform=='darwin' else [])+a,cwd=ROOT,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,start_new_session=True,env=dict(os.environ,PYTHONUNBUFFERED='1',MODAL_ENVIRONMENT=ENV))
-    def follow(P):
+        ST['run']=launch(a)
+    threading.Thread(target=follow,args=(ST['run'],done),daemon=True).start(); return True
+def launch(a): return subprocess.Popen((['caffeinate','-i'] if sys.platform=='darwin' else [])+a,cwd=ROOT,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,start_new_session=True,env=dict(os.environ,PYTHONUNBUFFERED='1',MODAL_ENVIRONMENT=ENV))
+def job():
+    """the scan that is, or was, running on Modal"""
+    try: return json.load(open(DIR+'/job.json'))
+    except Exception: return None
+def back(done):
+    """at the start of the app: go on following a scan that is still running on Modal, and fetch finished chapters that never arrived. Costs nothing"""
+    J=job(); live=bool(J and not J.get('over'))
+    if not cmd() or not os.path.exists(os.path.expanduser('~/.modal.toml')): return
+    run=lambda *x:launch(cmd()[:-1]+['python',ROOT+'/code/cloud_follow.py',*x])
+    if live: ST.update(files=J['files'],step='back',n=J['pre']+len(J['got']),total=J['total'],spent=0.,cap=J['cap'],error=None,log=[],done=False,file='',kind='scan'); ST['run']=run()
+    if waiting(): add(done)
+    if live: threading.Thread(target=follow,args=(ST['run'],done),daemon=True).start(); return
+    def look():
+        c=main(); L=[r[0] for r in c.execute("select v.file from volume v where v.file like '%.cbz' and not exists(select 1 from page p join page_read r on r.page_id=p.id where p.volume_id=v.id)") if not os.path.exists(f'{DIR}/{key(r[0])}.json.gz')]; c.close()
+        if not L: return
+        os.makedirs(DIR,exist_ok=True); open(DIR+'/want.txt','w').write('\n'.join(L)); P=run(DIR+'/want.txt')
         for l in P.stdout:
-            l=l.strip()
-            if not l.startswith('@{'):
-                if l: ST['log']=(ST['log']+[l])[-60:]
-                continue
-            d=json.loads(l[1:])
-            if d.get('meter'): open(DIR+'/meter.json','w').write(json.dumps(d['meter']))
-            ST.update({k:v for k,v in d.items() if k in('step','n','total','spent','error','file','sent','send','mb','mbs')})
-            if 'stored' in d: stored(d['stored'],d.get('speed'))
-            if d.get('step')=='chapter':
-                try: put(f"{DIR}/{key(d['file'])}.json.gz"); done(d['file'])
-                except Exception as x: ST['error']=f"{os.path.basename(d['file'])} came back but couldn't be added: {x}"; print('cloud import',repr(x),flush=True)
-        P.wait(); ST['done']=True
-        if P.returncode and not ST['error'] and ST['step'] not in('done','sent','stopped'): ST['error']='Modal stopped early. '+next((x for x in reversed(ST['log']) if 'rror' in x or 'limit' in x),'Terminal shows more.')[:220]
-    threading.Thread(target=follow,args=(ST['run'],),daemon=True).start(); return True
+            if not l.startswith('@{'): continue
+            f=json.loads(l[1:]).get('file')
+            try: put(f'{DIR}/{key(f)}.json.gz'); done(f); ST['found']+=1
+            except Exception as x: print('cloud import',repr(x),flush=True)      # it stays in the waiting list
+        P.wait()
+    threading.Thread(target=look,daemon=True).start()
+def follow(P,done):
+    for l in P.stdout:
+        l=l.strip()
+        if not l.startswith('@{'):
+            if l: ST['log']=(ST['log']+[l])[-60:]
+            continue
+        d=json.loads(l[1:])
+        if d.get('meter'): open(DIR+'/meter.json','w').write(json.dumps(d['meter']))
+        ST.update({k:v for k,v in d.items() if k in('step','n','total','spent','error','file','sent','send','mb','mbs','left')})
+        if 'stored' in d: stored(d['stored'],d.get('speed'))
+        if d.get('step')=='chapter' and d.get('file'):
+            try: put(f"{DIR}/{key(d['file'])}.json.gz"); done(d['file'])
+            except Exception as x: ST['error']=f"{os.path.basename(d['file'])} came back but couldn't be added: {x}"; print('cloud import',repr(x),flush=True)
+    P.wait(); ST['done']=True
+    if P.returncode and not ST['error'] and ST['step'] not in('done','sent','stopped','cap'): ST['error']='Modal stopped early. '+next((x for x in reversed(ST['log']) if 'rror' in x or 'limit' in x),'Terminal shows more.')[:220]
 def stop():
+    """stop the scan on Modal too. Before it has started there, or while only sending, stopping here is enough"""
     import signal; P=ST['run']
-    if P and P.poll() is None: ST['step']='stopped'; os.killpg(P.pid,signal.SIGINT)
+    if not(P and P.poll() is None): return
+    if ST.get('kind')=='scan' and job(): open(DIR+'/stop','w').close(); ST['step']='stopping'
+    else: ST['step']='stopped'; os.killpg(P.pid,signal.SIGINT)
+def leave():
+    """the app closes. A scan on Modal goes on, up to its limit, and is picked up at the next start"""
+    import signal; P=ST['run']
+    if P and P.poll() is None: os.killpg(P.pid,signal.SIGTERM)
+    return bool(P and ST.get('kind')=='scan' and (job() or {'over':1}).get('over') is None)
 def state(): r=ST['run']; return dict({k:v for k,v in ST.items() if k not in('run','log','files')},running=bool(r and r.poll() is None),uv=bool(cmd()),connected=CK['ok'],who=(CK.get('who') or [''])[0],checking=CK['busy'],meter=meter(),waiting=len(waiting()),adding=ADD['n'])
 ADD=dict(n=0)
 def added():

@@ -103,7 +103,10 @@ def hold():
     if time.time()-_h[0]<10: return _h[1]
     p=pace(); w=''; mac=sys.platform=='darwin'; a=app(); n=a.execute("select (select count(*) from now)+(select count(*) from try where state='wait')").fetchone()[0]; a.close()
     if not n:
-        if p['when']=='night' and 7<=time.localtime().tm_hour<23: w='Waiting for the night, 11 pm to 7 am'
+        w=tight(); G=CACHE+'/gpu_now.json'
+        if not w and os.path.exists(G) and time.time()-os.path.getmtime(G)<2400: w='Waiting for the graphics chip test'
+        if w: pass
+        elif p['when']=='night' and 7<=time.localtime().tm_hour<23: w='Waiting for the night, 11 pm to 7 am'
         elif p['when']=='away' and mac:
             m=re.search(r'"HIDIdleTime" = (\d+)',ask('/usr/sbin/ioreg','-c','IOHIDSystem','-d','4'))
             if m and int(m[1])<300e9: w='Waiting until nobody has used this Mac for 5 minutes'
@@ -118,7 +121,7 @@ while alive():
     if w:
         with open(CACHE+'/pace_now','w') as f: f.write(w)
         held=held or time.time(); idle=time.time()
-        if time.time()-held>60 and sam is not None: sam=None; gc.collect()      # give the memory back while waiting
+        if (time.time()-held>60 or tight()) and sam is not None: sam=None; gc.collect()      # give the memory back while waiting
         time.sleep(4); continue
     if held: held=0; os.path.exists(CACHE+'/pace_now') and os.remove(CACHE+'/pace_now')
     on[0]=None; t0=time.time()
