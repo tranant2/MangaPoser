@@ -91,3 +91,7 @@ There is no password: anyone on your home network can open it while it runs.
 > Ryota Hinami, Shonosuke Ishiwatari, Kazuhiko Yasuda, Yusuke Matsui. *Towards Fully Automated Manga Translation.* AAAI 2021.
 
 **Models:** Manga109 YOLO, person detection and CCIP by deepghs, DWPose by IDEA Research, SDPose by T. S. Liang and others, SAM 3D Body by Meta. Each has its own license.
+
+## License
+
+The code and notes are under the [MIT License](LICENSE). It does not cover the pictures in `docs/` (CC BY-NC 4.0, see Credits), the models (each has its own license, and some may limit commercial use) or any manga.
