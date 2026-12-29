@@ -24,17 +24,17 @@ def connect():
     if not cmd(): return False
     def go(): CK['busy']=True; subprocess.run(cmd()+['setup'],cwd=ROOT,stdin=subprocess.DEVNULL); CK['busy']=False; check(True)
     threading.Thread(target=go,daemon=True).start(); return True
-def start(files,cap,again,done,only_send=False,bodies=True):
+def start(files,cap,again,done,only_send=False,bodies=True,model='sdpose'):
     """files: chapters to scan. bodies=False: only joints there, this computer fits the 3D bodies afterwards. done(volume file) is called after each one is in the library"""
     with L_:
         if ST['run'] and ST['run'].poll() is None: return False
         J=job()
         if not only_send and J and not J.get('over') and time.time()-J['at']<90000: back(done); return False      # one is still going on Modal: follow that one instead of paying for a second
-        os.makedirs(DIR,exist_ok=True); p=DIR+'/files.txt'; open(p,'w').write('\n'.join(files)); ST.update(found=0,left=0,files=files,step='start',n=0,total=len(files),spent=0.,cap=cap,error=None,log=[],done=False,file='',kind='send' if only_send else 'scan',joints=not bodies,sent=0,send=0,mb=0,mbs=0)
+        os.makedirs(DIR,exist_ok=True); p=DIR+'/files.txt'; open(p,'w').write('\n'.join(files)); ST.update(got=[],found=0,left=0,files=files,step='start',n=0,total=len(files),spent=0.,cap=cap,error=None,log=[],done=False,file='',kind='send' if only_send else 'scan',joints=not bodies,sent=0,send=0,mb=0,mbs=0)
         if not CK.get('env'): subprocess.run(cmd()+['environment','create','--restricted',ENV],cwd=ROOT,capture_output=True); CK['env']=True
         for x in('job.json','stop'):
             if os.path.exists(f'{DIR}/{x}') and not only_send: os.remove(f'{DIR}/{x}')
-        a=cmd()+['run','--detach','--env',ENV,ROOT+'/code/cloud_scan.py::main','--files',p,'--cap',str(cap)]+(['--again'] if again else [])+([] if bodies else ['--joints'])
+        a=cmd()+['run','--detach','--env',ENV,ROOT+'/code/cloud_scan.py::main','--files',p,'--cap',str(cap)]+(['--again'] if again else [])+([] if bodies else ['--joints'])+['--model',model]
         if only_send: a=cmd()[:-1]+['python',ROOT+'/code/cloud_send.py',p]
         ST['run']=launch(a)
     threading.Thread(target=follow,args=(ST['run'],done),daemon=True).start(); return True
@@ -48,7 +48,7 @@ def back(done):
     J=job(); live=bool(J and not J.get('over'))
     if not cmd() or not os.path.exists(os.path.expanduser('~/.modal.toml')): return
     run=lambda *x:launch(cmd()[:-1]+['python',ROOT+'/code/cloud_follow.py',*x])
-    if live: ST.update(files=J['files'],step='back',n=J['pre']+len(J['got']),total=J['total'],spent=0.,cap=J['cap'],error=None,log=[],done=False,file='',kind='scan'); ST['run']=run()
+    if live: ST.update(got=list(J['got']),files=J['files'],step='back',n=J['pre']+len(J['got']),total=J['total'],spent=0.,cap=J['cap'],error=None,log=[],done=False,file='',kind='scan'); ST['run']=run()
     if waiting(): add(done)
     if live: threading.Thread(target=follow,args=(ST['run'],done),daemon=True).start(); return
     def look():
@@ -76,6 +76,7 @@ def follow(P,done):
         ST.update({k:v for k,v in d.items() if k in('step','n','total','spent','error','file','sent','send','mb','mbs','left')})
         if 'stored' in d: stored(d['stored'],d.get('speed'))
         if d.get('step')=='chapter' and d.get('file'):
+            ST.setdefault('got',[]).append(d['file'])
             try: put(f"{DIR}/{key(d['file'])}.json.gz"); done(d['file'])
             except Exception as x: ST['error']=f"{os.path.basename(d['file'])} came back but couldn't be added: {x}"; print('cloud import',repr(x),flush=True)
     P.wait(); ST['done']=True
@@ -91,7 +92,7 @@ def leave():
     import signal; P=ST['run']
     if P and P.poll() is None: os.killpg(P.pid,signal.SIGTERM)
     return bool(P and ST.get('kind')=='scan' and (job() or {'over':1}).get('over') is None)
-def state(): r=ST['run']; return dict({k:v for k,v in ST.items() if k not in('run','log','files')},running=bool(r and r.poll() is None),uv=bool(cmd()),connected=CK['ok'],who=(CK.get('who') or [''])[0],checking=CK['busy'],meter=meter(),waiting=len(waiting()),adding=ADD['n'])
+def state(): r=ST['run']; return dict({k:v for k,v in ST.items() if k not in('run','log','files','got')},running=bool(r and r.poll() is None),uv=bool(cmd()),connected=CK['ok'],who=(CK.get('who') or [''])[0],checking=CK['busy'],meter=meter(),waiting=len(waiting()),adding=ADD['n'])
 ADD=dict(n=0)
 def added():
     try: return json.load(open(DIR+'/added.json'))
@@ -188,11 +189,11 @@ def put(path):
                     if z: c.execute('insert into pose(figure_id,source,joints,joint_conf) values(?,?,?,?)',(fid,s,pack(z),store.pack_conf([x[2] for x in z])))
                 if q.get('d'): D=q['d']; c.execute('insert into pose(figure_id,source,joints,facing,parts3d) values(?,?,?,?,?)',(fid,'sam3d_body',pack(q['k']),int(round(np.degrees(np.arctan2(D[1][0],D[1][2]))))%360,store.pack_parts(D))); np_+=1
                 if q.get('v'): W.append((fid,sid,None,store.pack_vec(base64.b64decode(q['v']))))
-            c.execute('insert or replace into page_read(page_id,model) values(?,?)',(pid,'cloud 2026-12, SDPose'))
+            c.execute('insert or replace into page_read(page_id,model) values(?,?)',(pid,'cloud 2026-12, '+('DWPose' if o.get('joints')=='dwpose' else 'SDPose')))
         if half: c.execute(f"delete from pose where source='sam3d_body' and figure_id in({F} and f.pose_chance is null)",(vid,))      # a body of a figure that was not found again
         c.execute('commit')
     except Exception:
         if c.in_transaction: c.execute('rollback')
         raise
     finally: c.close()
-    cast.forget(ids); a=app(); a.executemany('delete from pose3d where figure_id=?',ids); a.executemany('insert or replace into who values(?,?,?,?)',W); a.execute('delete from scan where volume_id=?',(vid,)); a.execute("update import set state='done' where volume_id=? and state in('kept','reading','reading3d')",(vid,)); a.commit(); a.close(); worked(vid,'cloud',**ran(o),part=half); finish([vid]); cast.group(sid); cast.apply(sid); half and wait_here(vid); I=added(); I[os.path.basename(path)]=os.path.getmtime(path); open(DIR+'/added.json','w').write(json.dumps(I)); return len(o['pages']),np_
+    cast.forget(ids); a=app(); a.executemany('delete from pose3d where figure_id=?',ids); a.executemany('insert or replace into who values(?,?,?,?)',W); a.execute('delete from scan where volume_id=?',(vid,)); a.execute("update import set state='done' where volume_id=? and state in('kept','reading','reading3d')",(vid,)); a.commit(); a.close(); worked(vid,'cloud',**ran(o),part=half or o.get('joints','sdpose')!='sdpose'); finish([vid]); cast.group(sid); cast.apply(sid); half and pace()['cb']!='off' and wait_here(vid); I=added(); I[os.path.basename(path)]=os.path.getmtime(path); open(DIR+'/added.json','w').write(json.dumps(I)); return len(o['pages']),np_

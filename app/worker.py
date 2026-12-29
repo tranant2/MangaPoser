@@ -5,7 +5,7 @@ from models import SAM3D,imread; import final_model as fm
 par=os.getppid(); on=[None]; TOOK={}; sam=None; idle=time.time(); last=(None,None); cur=None; bad=set(); CUT=fm.CFG['has_pose']['cutoff']; new=set()
 def sort(vid=None):
     """work out who the new figures are, a few at a time, then keep the main characters. True while there is more to do"""
-    if other_reader(): return False
+    if other_reader() or not pace()['who']: return False
     R,S=cast.missing(CUT,vid,12)
     if R: t=time.time(); cast.learn(R); took('who',t); new.update(r['sid'] for r in R); return True
     if new: cast.free(); [(cast.group(s),cast.apply(s)) for s in list(new)]; new.clear()
@@ -39,7 +39,7 @@ def figures(file,line):
     if os.path.exists(STOP): os.remove(STOP)
     halt=False; seen=0
     with tempfile.TemporaryFile('w+') as o,tempfile.TemporaryFile('w+') as e:
-        P=subprocess.Popen([sys.executable,P1,'--pass','1','--only',file],stdout=o,stderr=e,stdin=subprocess.DEVNULL,env=dict(os.environ,MANGA_STOP=STOP))
+        P=subprocess.Popen([sys.executable,P1,'--pass','1','--only',file],stdout=o,stderr=e,stdin=subprocess.DEVNULL,env=dict(os.environ,MANGA_STOP=STOP,MANGA_COVERS='1' if pace()['covers'] else '0'))
         while P.poll() is None:
             time.sleep(.3); p=pace()
             if not halt and time.time()-seen>1: seen=time.time(); halt=turned(p) or bool(hold(p,False)) or not line() or not alive()
@@ -80,17 +80,26 @@ def step():
     if s:
         v=on[0]=s['volume_id']; a=app()
         def to(st): a.execute('update scan set state=? where volume_id=?',(st,v)); a.commit()
-        if s['state'] in('wait','find'):
+        q=pace()
+        if s['state'] in('wait','find') and not q['find']:      # only the 3D bodies: what was found stays as it is
+            if s['again'] and s['state']=='wait':
+                with main(True) as c: c.execute("delete from pose where source='sam3d_body' and figure_id in(select f.id from figure f join page p on p.id=f.page_id where p.volume_id=?)",(v,))
+                c.close()
+            to('fit')
+        elif s['state'] in('wait','find'):
             to('find')
             if s['again'] and s['state']=='wait': clear(v)
             fresh(v); c=main(); f=c.execute('select file from volume where id=?',(v,)).fetchone(); c.close(); ok,full,err=figures(f[0],lambda:a.execute('select 1 from scan where volume_id=?',(v,)).fetchone()) if f else (False,False,'chapter is gone')
             if not ok: print(err,flush=True); a.execute('delete from scan where volume_id=?',(v,)); a.commit()
             elif full: to('fit')
         else:
-            T=None if sort(v) else todo(v)
+            T=None if sort(v) else todo(v) if q['body'] else []
             if T is None: pass
             elif T: read(T[0])
-            else: a.execute('delete from scan where volume_id=?',(v,)); a.commit(); finish([v])
+            else:
+                a.execute('delete from scan where volume_id=?',(v,))
+                if not(q['find'] and q['who'] and q['body']): a.execute("update work set pace='part' where volume_id=? and place='mac'",(v,))      # not all steps: its time says nothing about a whole scan
+                a.commit(); finish([v])
         a.close(); return True
     if not j: return sort()
     on[0]=j['volume_id']
@@ -100,7 +109,7 @@ def step():
         elif full: a.execute("update import set state='reading3d' where id=?",(j['id'],))
         a.commit(); a.close(); return True
     if sort(j['volume_id']): return True
-    T=todo(j['volume_id'])
+    T=todo(j['volume_id']) if pace()['body'] else []
     if T: read(T[0])
     else: a=app(); a.execute("update import set state='done' where id=?",(j['id'],)); a.commit(); a.close(); finish([j['volume_id']])
     return True

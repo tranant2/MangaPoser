@@ -40,7 +40,7 @@ class MangaDetector:
 class FigureFinder(MangaDetector):
     """looks at the page twice, the second time sharper, then asks a finder made for illustrations, which sees covers and full-page pictures.
     Each later look only adds figures the earlier ones missed"""
-    def __init__(s,**k): super().__init__(**k); s.p=session('anime_person.onnx') if os.path.exists(os.path.join(MD,'anime_person.onnx')) else None
+    def __init__(s,**k): super().__init__(**k); s.p=session('anime_person.onnx') if os.path.exists(os.path.join(MD,'anime_person.onnx')) and os.environ.get('MANGA_COVERS')!='0' else None
     def people(s,im,thr=.35,size=640):
         """deepghs/anime_person_detection v1.3_s, MIT"""
         h,w=im.shape[:2]; r=size/max(h,w); H,W=[int(np.ceil(x*r/32)*32) for x in(h,w)]; c=np.full((H,W,3),255,np.uint8); q=cv2.resize(im,(round(w*r),round(h*r)),interpolation=cv2.INTER_AREA if r<1 else cv2.INTER_LINEAR); c[:q.shape[0],:q.shape[1]]=q[:H,:W]; o=s.p.run(None,{'images':(c[:,:,::-1].transpose(2,0,1)[None]/255.).astype(np.float32)})[0][0].T; m=o[:,4]>thr; o=o[m]; b=np.c_[o[:,:2]-o[:,2:4]/2,o[:,:2]+o[:,2:4]/2]/r; b[:,0::2]=b[:,0::2].clip(0,w); b[:,1::2]=b[:,1::2].clip(0,h); K=[]

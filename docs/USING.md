@@ -35,6 +35,9 @@ The chosen picture stands in the middle and the closest poses lie around it, fur
 - **Add**: *Just try it* (cleared when the app closes), or *Add to library*, with or without scanning. Each file becomes `library/<series>/Ch. N.cbz` and is checked for copies. Originals are only read.
 - **Check**: *Body fit*: select the parts that are off, once for a little, twice for wrong. *Closer pose*: pick which of two poses is closer. Answers are kept in `app.db`.
 - **Models**: which computer or card scanned what, how fast and at what cost; *Test this computer*; what each model does, its accuracy, memory and speed.
+- **Steps and models** (in Scanning, and in Import): what a scan does. On this Mac: figures and joints (Manga109 YOLO, DWPose, and a second finder for covers), characters (CCIP) and 3D bodies (SAM 3D Body); each can be left out and done later. With figures turned off, *Scan again* only renews the 3D bodies. In the cloud: which model reads the joints, and where the 3D bodies are fitted.
+- **The circle** is the chapter being scanned: blue for figures and joints, orange for characters, purple for 3D bodies. Each arc is as long as that step usually takes.
+- **Queue** (in Scanning): what comes next, by series. Select a series to see its chapters. The arrow scans it next, × takes it out.
 - **Scanning** (side tab, or the ring at the bottom left): what the scan does now, what is next in line, Pause, speed and time of day. What you choose to scan goes to the front of the line. If a paused line still holds other chapters, the app asks before it starts those too.
 
 On the first start `app/tidy.py` puts every chapter in `library/<series>/Ch. N.cbz` (old names are kept in `results/moved_files.json`) and adds the OpenMantra test manga (CC BY-NC 4.0, credit required; originals move to `sources/open-mantra`).

@@ -49,9 +49,9 @@ class SDPose:
         import torch; from torch.nn import functional as F; s.keep.clear(); nm=lambda v:F.silu(F.instance_norm(v))
         with torch.autocast('cuda',torch.float16): z=s.vae.encode(x).latent_dist.mean*.18215
         s.un(z.to(torch.float16),torch.tensor(999,device='cuda'),s.txt.expand(len(x),-1,-1),class_labels=s.e.expand(len(x),-1)); return s.c2(nm(s.c1(nm(s.up(s.keep[0].float())))))
-    def __call__(s,items,batch=4):
+    def __call__(s,items,batch=4,W=576,H=768):
         """items: [(picture, box)] -> 17 x (x, y, how sure) on the page"""
-        import torch,cv2,numpy as np; W,H=576,768; SW=[0,2,1,4,3,6,5,8,7,10,9,12,11,14,13,16,15]; out=[]
+        import torch,cv2,numpy as np; SW=[0,2,1,4,3,6,5,8,7,10,9,12,11,14,13,16,15]; out=[]
         def cut(im,b): cx,cy=(b[0]+b[2])/2,(b[1]+b[3])/2; w,h=(b[2]-b[0])*1.25,(b[3]-b[1])*1.25; w,h=max(w,h*.75),max(h,w/.75); k=W/w; return cv2.warpAffine(im,np.float32([[k,0,W/2-cx*k],[0,k,H/2-cy*k]]),(W,H),flags=cv2.INTER_LINEAR if k>1 else cv2.INTER_AREA,borderValue=(255,255,255))[:,:,::-1],k,cx,cy
         with torch.no_grad():
             for i in range(0,len(items),batch):
@@ -77,16 +77,18 @@ class Meter:
             try: s.R.append((time.time(),*[float(v) for v in l.split(',')]))
             except ValueError: pass
     def between(s,a,b): R=[r for r in s.R if a<=r[0]<=b] or [(0,0,0,1,0)]; n=len(R); return dict(busy=round(sum(r[1] for r in R)/n),idle=round(100*sum(r[1]<10 for r in R)/n),memory=round(max(r[2] for r in R)/1024,1),of=round(R[0][3]/1024),watts=round(sum(r[4] for r in R)/n))
-def scan(files,again=False,sent=0,batch=8,bodies=True):
+def scan(files,again=False,sent=0,batch=8,bodies=True,joints='sdpose'):
     """one container, any number of chapters. files: paths like 'library/Series/Ch. 1.cbz' on the volume.
     Three things happen at once: finding figures on the next pages, reading joints, and fitting 3D bodies, so the card rarely waits.
-    bodies=False leaves out the last one: your own computer fits the 3D bodies then"""
+    bodies=False leaves out the last one: your own computer fits the 3D bodies then.
+    joints: sdpose, sdpose_l (larger pictures, twice the time) or dwpose (only the quick model that every scan starts with)"""
     import time,gzip,zipfile,hashlib,base64,threading,queue,numpy as np; from concurrent.futures import ThreadPoolExecutor
     t0=time.time(); os.environ.update(MANGA_GPU='1',MANGA_MODELS='/m',MANGA_ROOT='/v',HF_HUB_OFFLINE='1'); sys.path.insert(0,'/v/code'); import torch,cv2,onnxruntime as ort; ort.set_default_logger_severity(3); cold=not S_
     try: ort.preload_dlls()
     except Exception: pass
     if cold:
-        import models as M; S_.update(meter=Meter(),M=M,det=M.FigureFinder(),dw=M.DWPose(),cc=ort.InferenceSession('/m/ccip_model_feat.onnx',providers=M.PROV),sd=SDPose(),cfg=json.load(open('/v/code/final_model.json'))['has_pose'])
+        import models as M; S_.update(meter=Meter(),M=M,det=M.FigureFinder(),dw=M.DWPose(),cc=ort.InferenceSession('/m/ccip_model_feat.onnx',providers=M.PROV),cfg=json.load(open('/v/code/final_model.json'))['has_pose'])
+    if joints!='dwpose' and 'sd' not in S_: S_['sd']=SDPose()
     if bodies and 'sam' not in S_: S_['sam']=Body(S_['M'])
     M=S_['M']; g=S_['cfg']; load=time.time()-t0; done=[]
     def pose_chance(q,b,faces):      # the same check as code/final_model.py
@@ -132,17 +134,17 @@ def scan(files,again=False,sent=0,batch=8,bodies=True):
                 x=Q1.get()
                 if x is None: more=False; break
                 W.append(x)
-            if W and not bad:
+            if W and not bad and joints!='dwpose':
                 a=time.time()
-                for (_,q),s in zip(W,S_['sd']([(im,q['b']) for im,q in W],batch)): q['sd']=np.round(M.COCO13(s),2).tolist()
+                for (_,q),s in zip(W,S_['sd']([(im,q['b']) for im,q in W],batch,*((768,1024) if joints=='sdpose_l' else (576,768)))): q['sd']=np.round(M.COCO13(s),2).tolist()
                 T['joints']+=time.time()-a
         [h.join() for h in H]
         if bad: raise bad[0]
-        nf=sum('sd' in q for p in P for q in p.get('figs',[])); s=time.time()-t; o=dict(format=FORMAT,file=f,models='final 2026-12 + SDPose 576',fit=2,bodies=bodies,provider='Modal',card=CARD,steps={k:round(T[k]+(T['eyes'] if k=='body' else 0),1) for k in('find','joints','body')},pages=P,seconds=round(s,1)); gzip.open(out+'.part','wt').write(json.dumps(o,separators=(',',':'))); os.replace(out+'.part',out); vol.commit(); done.append(dict(file=f,pages=len(P),poses=nf,seconds=round(s,1),**{k:round(v,1) for k,v in T.items()},**S_['meter'].between(t,t+s))); print(json.dumps(done[-1]),flush=True)
+        nf=sum('v' in q for p in P for q in p.get('figs',[])); s=time.time()-t; o=dict(format=FORMAT,file=f,models='final 2026-12'+dict(sdpose=' + SDPose 576',sdpose_l=' + SDPose 768',dwpose='')[joints],joints=joints,fit=2,bodies=bodies,provider='Modal',card=CARD,steps={k:round(T[k]+(T['eyes'] if k=='body' else 0),1) for k in('find','joints','body')},pages=P,seconds=round(s,1)); gzip.open(out+'.part','wt').write(json.dumps(o,separators=(',',':'))); os.replace(out+'.part',out); vol.commit(); done.append(dict(file=f,pages=len(P),poses=nf,seconds=round(s,1),**{k:round(v,1) for k,v in T.items()},**S_['meter'].between(t,t+s))); print(json.dumps(done[-1]),flush=True)
     return dict(load=round(load,1) if cold else 0,wait=round(t0-sent,1) if sent else 0,at=t0,total=round(time.time()-t0,1),chapters=done)
 app=modal.App('manga-scan',image=image)
 @app.function(gpu=CARD,cpu=4,memory=24576,volumes={'/v':vol},timeout=86400,max_containers=1,retries=0,scaledown_window=20,restrict_modal_access=True)
-def batch(job,files,cap,redo,sent=0,bodies=True):
+def batch(job,files,cap,redo,sent=0,bodies=True,joints='sdpose'):
     """a whole scan, run on Modal's side: it goes on when your Mac sleeps, crashes or loses its connection, and stops by itself at the limit.
     How far it is goes into /jobs/<job>.json. If Modal moves it to another machine, it starts again after the last finished chapter"""
     import time,traceback; p=f'/v/jobs/{job}.json'; os.makedirs('/v/jobs',exist_ok=True); rate=RATE[CARD]+EXTRA; t0=time.time(); redo=set(redo)
@@ -158,7 +160,7 @@ def batch(job,files,cap,redo,sent=0,bodies=True):
     for f in files:
         if f in had: continue
         if J['spent']>=cap: keep(end='cap'); return 'cap'
-        try: o=scan([f],f in redo,bodies=bodies); J['done'].append(o['chapters'][0]); J['load']=J.get('load',0)+o['load']; row=0
+        try: o=scan([f],f in redo,bodies=bodies,joints=joints); J['done'].append(o['chapters'][0]); J['load']=J.get('load',0)+o['load']; row=0
         except Exception: traceback.print_exc(); J['bad'].append(f); row+=1
         keep(now=f)
         if row>=3: keep(end='failed'); return 'failed'      # not one bad chapter, but something broken: stop paying
@@ -201,7 +203,7 @@ def refit(cap:float=.5):
     with vol.batch_upload(force=True) as b: [b.put_file(f'{r}/code/{x}','/code/'+x) for x in('models.py','final_model.json')]
     print(bodies.remote(cap)); L=[json.load(__import__('gzip').open(p,'rt'))['file'] for p in glob.glob(F.DIR+'/*.json.gz')]; [F.bring(vol,f) for f in L]; print('brought back',len(L))
 @app.local_entrypoint()
-def main(only='',chapters:int=0,cap:float=1.,files='',again:bool=False,joints:bool=False):
+def main(only='',chapters:int=0,cap:float=1.,files='',again:bool=False,joints:bool=False,model:str='sdpose'):
     """files: a text file with one path a line (the app writes it). Prints one JSON line for every step, which the app reads"""
     import glob,time; r=os.path.dirname(os.path.dirname(os.path.abspath(__file__))); say=lambda **k:print('@'+json.dumps(k),flush=True)
     L=[x.strip() for x in open(files)] if files else sorted(os.path.relpath(p,r) for p in glob.glob(r+'/library/*/*.cbz') if only.lower() in p.lower()); L=[x for x in L if x and os.path.exists(f'{r}/{x}')]; L=L[:chapters] if chapters else L
@@ -217,5 +219,5 @@ def main(only='',chapters:int=0,cap:float=1.,files='',again:bool=False,joints:bo
     left=[x for x in L if x in new or key(x)+'.json.gz' not in there]
     if not left: say(step='done',n=n,spent=0); return
     if os.path.exists(F.STOP): os.remove(F.STOP); say(step='stopped',n=n,left=len(left),spent=0); return
-    say(step='start'); job=dict(id=time.strftime('%Y%m%d-%H%M%S'),files=left,pre=n,total=len(L),cap=cap,got=[],rate=RATE[CARD]+EXTRA,at=time.time()); call=batch.spawn(job['id'],left,cap,left if again else [x for x in left if x in new],time.time(),not joints); job['call']=call.object_id; F.save(job)
+    say(step='start'); job=dict(id=time.strftime('%Y%m%d-%H%M%S'),files=left,pre=n,total=len(L),cap=cap,got=[],rate=RATE[CARD]+EXTRA,at=time.time()); call=batch.spawn(job['id'],left,cap,left if again else [x for x in left if x in new],time.time(),not joints,model); job['call']=call.object_id; F.save(job)
     F.follow(vol,call,job,say)

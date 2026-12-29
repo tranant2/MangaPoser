@@ -19,15 +19,15 @@ def scanall(on):
     """put every chapter that isn't finished in line, or clear the line"""
     if other_reader(): raise No('A scan started in Terminal is still running. Press Ctrl+C there first.')
     a=app()
-    if on: a.executemany("insert or ignore into scan(volume_id,state,again,at) values(?,'wait',0,?)",[(c['id'],time.time()+k*1e-4) for k,c in enumerate(c for x in library() for c in x['chapters'] if c['p']<100 and not c['state'])])
-    else: a.execute('delete from scan')
+    if on: a.executemany("insert or ignore into scan(volume_id,state,again,at) values(?,'wait',0,?)",[(c['id'],time.time()+k*1e-4) for k,c in enumerate(c for x in library() for c in x['chapters'] if c['p']<100 and kind(c) in here() and not c['state'])])
+    else: unline([r[0] for r in a.execute('select volume_id from scan').fetchall()]); a.execute('delete from scan')
     a.commit(); a.close(); setpace(paused=False); worker() if on else None
 def enqueue(V,again=False,rest=None):
     """put the chosen chapters in line, before anything that waited there already. Other chapters in a paused line are never started along with them unasked:
     then nothing changes and the number of those is returned, and rest says what to do with them: 'drop' (only these) or 'after' (these first)"""
     V=list(dict.fromkeys(int(v) for v in V)); S=set(V); a=app(); O=[r[0] for r in a.execute("select volume_id from scan") if r[0] not in S]
     if O and pace().get('paused') and rest not in('drop','after'): a.close(); return len(O)
-    if rest=='drop': a.executemany('delete from scan where volume_id=?',[(v,) for v in O])
+    if rest=='drop': unline(O); a.executemany('delete from scan where volume_id=?',[(v,) for v in O])
     t=min(time.time(),(a.execute("select min(at) from scan where state='wait'").fetchone()[0] or 1e12)-1)
     a.executemany("insert into scan(volume_id,state,again,at) values(?,'wait',?,?) on conflict(volume_id) do update set at=excluded.at,again=max(again,excluded.again) where state='wait'",[(v,int(again),t+k*1e-5) for k,v in enumerate(V)])
     a.commit(); a.close(); setpace(paused=False); worker(); return 0
@@ -57,7 +57,7 @@ def status():
             try: n+=len(names(v['file']))
             except Exception: pass
         _t[:]=[time.time(),dict(pages=n)]
-    c=main(); r=c.execute("select (select count(*) from page_read) done,(select count(*) from pose where source='sam3d_body') d3,(select count(*) from figure where pose_chance>=?) want,(select count(*) from figure where pose_chance is not null) figs,(select page_id from page_read where model not like 'copy%' order by at desc,page_id desc limit 1) page,(select figure_id from pose where source='sam3d_body' order by id desc limit 1) fig",(cutoff(),)).fetchone(); c.close(); a=app(); s=a.execute('select count(*) from pose3d').fetchone()[0]; q=a.execute("select count(*) from import where state in('copying','reading','reading3d')").fetchone()[0]+a.execute('select count(*) from now').fetchone()[0]+a.execute('select count(*) from scan').fetchone()[0]; a.close(); return dict(_t[1],read=r['done'],d3=r['d3']+s,want=r['want'],figs=r['figs'],page=r['page'],fig=r['fig'],terminal=other_reader(),wait=must_wait(),line=a_line(),busy=0 if pace().get('paused') else q,searchable=len(IX.ids))
+    c=main(); r=c.execute("select (select count(*) from page_read) done,(select count(*) from pose where source='sam3d_body') d3,(select count(*) from figure where pose_chance>=?) want,(select count(*) from figure where pose_chance is not null) figs,(select page_id from page_read where model not like 'copy%' order by at desc,page_id desc limit 1) page,(select figure_id from pose where source='sam3d_body' order by id desc limit 1) fig",(cutoff(),)).fetchone(); c.close(); a=app(); s=a.execute('select count(*) from pose3d').fetchone()[0]; q=a.execute("select count(*) from import where state in('copying','reading','reading3d')").fetchone()[0]+a.execute('select count(*) from now').fetchone()[0]+a.execute('select count(*) from scan').fetchone()[0]; a.close(); return dict(_t[1],read=r['done'],d3=r['d3']+s,want=r['want'],figs=r['figs'],page=r['page'],fig=r['fig'],terminal=other_reader(),wait=must_wait(),steps=steps(),run=run(),cloud=dict(n=cloud.ST['n'],of=cloud.ST['total']) if cloud.state()['running'] and cloud.ST.get('kind')=='scan' else None,paused=bool(pace().get('paused')),line=a_line(),busy=0 if pace().get('paused') else q,searchable=len(IX.ids))
 def library():
     c=main(); cut=cutoff(); S=c.execute('select id,coalesce(title,name) title from series order by 2').fetchall(); V=c.execute("select id,series_id,number,chapter,title,file from volume where file like '%.cbz'").fetchall(); R=dict(c.execute('select p.volume_id,count(*) from page p join page_read r on r.page_id=p.id group by 1').fetchall()); W_={r[0]:(r[1],r[2]) for r in c.execute("select p.volume_id,count(*),sum(exists(select 1 from pose q where q.figure_id=f.id and q.source='sam3d_body')) from figure f join page p on p.id=f.page_id where f.pose_chance>=? group by 1",(cut,))}
     for v,w,d in c.execute("select p.volume_id,count(*),sum(exists(select 1 from pose q where q.figure_id=f.id and q.source='sam3d_body')) from page_read r join page p on p.id=r.page_id join figure f on f.page_id=cast(substr(r.model,14) as int) where r.model like 'copy of page %' and f.pose_chance>=? group by 1",(cut,)).fetchall(): a,b=W_.get(v,(0,0)); W_[v]=(a+w,b+d)      # repeated pages count with their original
@@ -222,11 +222,14 @@ def nameall(d):
 PAGE=.6; MACPAGE=4.6; PRIOR=100; FASTER='2026-12-29 10:20',.6      # cloud scans from before this moment read the joints from larger pictures, and count for that much of their time
 # tested seconds a page in the cloud and on an M-series Mac. They count as much as 100 pages, so your own scans soon outweigh them
 def kind(k):
-    """new, part (started here), mac or cloud (finished there)"""
-    return (k['by'] or 'mac') if k['p']>=100 else 'part' if k['p']>=50 else 'new'
+    """new, part (only the 3D bodies are missing), mac or cloud (finished there)"""
+    return (k['by'] or 'mac') if k['p']>=100 else 'part' if k['read']>=k['pages'] else 'new'
+def here():
+    """what the steps you chose can do on this computer: read new chapters, fit the missing 3D bodies, or both"""
+    p=pace(); return ({'new'} if p['find'] else set())|({'part'} if p['body'] else set())
 def picked(sids,place,again,vids=None):
     """the chapters a scan would take, of whole series or of the chapters in vids. Finished ones only when asked, and never one the cloud has already done for the cloud"""
-    want={'new','part','mac'} if again and place=='cloud' else {'new','part','mac','cloud'} if again else {'new'} if place=='cloud' else {'new','part'}; only=set(map(int,vids or [])); busy=set(cloud.ST.get('files') or []) if cloud.state()['running'] else set(); c=main(); V=dict(c.execute("select id,file from volume where file like '%.cbz'").fetchall()); c.close()
+    want={'new','part','mac'} if again and place=='cloud' else {'new','part','mac','cloud'} if again else {'new'} if place=='cloud' else here(); only=set(map(int,vids or [])); busy=set(cloud.ST.get('files') or []) if cloud.state()['running'] else set(); c=main(); V=dict(c.execute("select id,file from volume where file like '%.cbz'").fetchall()); c.close()
     return [(k['id'],V[k['id']]) for x in library() for k in x['chapters'] if (k['id'] in only if vids else x['id'] in sids) and (not k['state'] or k['state']=='wait' and place=='mac') and kind(k) in want and V.get(k['id']) not in busy]
 def learn(W,first):
     """seconds a page from the scans so far, and how much that differs from chapter to chapter. W: [(pages, seconds, series)], newest first.
@@ -245,17 +248,66 @@ def rates(L):
             if w and w['place']==q and w['sec']: (q=='cloud' and w['pace']!='part' or w['machine']==me and (w['pace'] or 'full')==pc) and D[q].append((k['pages'],w['sec']*(FASTER[1] if q=='cloud' and (w['at'] or '')<FASTER[0] else 1),x['id'],w['at']))
     for p,d in(('mac',own*(3 if pc=='quiet' else 1)),('cloud',PAGE)): D[p].sort(key=lambda w:w[3],reverse=True); Z=learn([w[:3] for w in D[p]],d); T[p].update(page=Z['page'],sd=Z['sd'],n=Z['chapters'],series=Z['series'])
     return T
+_q=[None,None]; _r=[0,None]
+def label_(v): return label(dict(number=v[2],chapter=v[3],title=v[4],file=v[5]))
+def waiting():
+    """the chapters in line in their order: (chapter, state, may it be moved). Chapters that come straight from an import can't"""
+    a=app(); R=[(r[0],r[1],True) for r in a.execute("select volume_id,state from scan order by state<>'wait' desc,at")]; H={r[0] for r in R}
+    R+=[(r[0],'fit' if r[1]=='reading3d' else 'find',False) for r in a.execute("select volume_id,state from import where state in('reading','reading3d') order by state='reading' desc,id") if r[0] and r[0] not in H]; a.close(); return R
+def series_of(V):
+    c=main(); N={r[0]:tuple(r) for r in c.execute("select v.id,coalesce(s.title,s.name),v.number,v.chapter,v.title,v.file,v.series_id from volume v join series s on s.id=v.series_id")}; c.close(); return {v:N[v] for v in V if v in N}
+def npages(f):
+    try: return len(names(f))
+    except Exception: return 0
 def inline():
-    """the chapter being scanned now, and what waits behind it, series by series"""
-    a=app(); R=a.execute("select volume_id,state from scan order by state<>'wait' desc,at").fetchall(); a.close()
-    if not R: return dict(now=None,behind=[])
-    c=main(); N={r[0]:r for r in c.execute("select v.id,coalesce(s.title,s.name),v.number,v.chapter,v.title,v.file from volume v join series s on s.id=v.series_id")}; now=None; B={}; done=lambda v:c.execute('select count(*) from page p join page_read r on r.page_id=p.id where p.volume_id=?',(v,)).fetchone()[0]
-    for n,r in enumerate(R):
-        v=N.get(r['volume_id'])
-        if not v: continue
-        if not n: now=dict(id=v[0],series=v[1],name=label(dict(number=v[2],chapter=v[3],title=v[4],file=v[5])),state=r['state'],pages=len(names(v[5])) if os.path.exists(os.path.join(ROOT,v[5])) else 0,read=done(v[0]))
-        else: B[v[1]]=B.get(v[1],0)+1
-    c.close(); return dict(now=now,behind=list(B.items()))
+    """the queue: the chapter being scanned now, and what waits behind it, series by series, and what the cloud still has to do"""
+    R=waiting(); C=[f for f in cloud.ST.get('files') or [] if f not in set(cloud.ST.get('got') or [])] if cloud.state()['running'] and cloud.ST.get('kind')=='scan' else []
+    if _q[0]!=(R,C):
+        N=series_of([r[0] for r in R]); B={}; now=None; p=0
+        for n,(v,st,mv) in enumerate(R):
+            if v not in N: continue
+            x=N[v]; k=npages(x[5]); p+=k
+            if now is None: now=dict(id=v,series=x[1],name=label_(x),state=st,pages=k,mine=mv); continue
+            g=B.setdefault((x[6],mv),dict(sid=x[6],title=x[1],n=0,pages=0,mine=mv)); g['n']+=1; g['pages']+=k
+        c=main(); T={r[0]:r[1] for r in c.execute('select v.file,coalesce(s.title,s.name) from volume v join series s on s.id=v.series_id')} if C else {}; c.close(); K={}
+        for f in C: t=T.get(f,f); K[t]=K.get(t,0)+1
+        _q[:]=[(R,C),dict(now=now,behind=list(B.values()),pages=p,cloud=[dict(title=t,n=n) for t,n in K.items()])]
+    o=dict(_q[1])
+    if o['now']: c=main(); o['now']=dict(o['now'],read=c.execute('select count(*) from page p join page_read r on r.page_id=p.id where p.volume_id=?',(o['now']['id'],)).fetchone()[0]); c.close()
+    if o['pages']:
+        if time.time()-_r[0]>120 or _r[1] is None: _r[:]=[time.time(),rates(library())['mac']['page']]
+        o['secs']=o['pages']*_r[1]
+    return o
+RL=threading.Lock(); SHARE=dict(find=.11,who=.09,body=.8)      # how a scan's time divides over its steps, measured on an M4
+def run(R=None):
+    """how far the scan that is going on is. pc and steps: the chapter being read now, each step by itself. whole: all chapters that were in line since it was last empty. Kept in app.db, so a restart doesn't lose it"""
+    with RL:
+        R=waiting() if R is None else R; a=app(); r=a.execute("select v from kv where k='run'").fetchone(); O=json.loads(r[0]) if r else {}; put=lambda o:(a.execute("insert into kv values('run',?) on conflict(k) do update set v=excluded.v",(json.dumps(o),)),a.commit())
+        if not R:
+            if O: put({})
+            a.close(); return None
+        L=[str(x[0]) for x in R]; new=[v for v in L if v not in O]
+        if new: N=series_of([int(v) for v in new]); O.update({v:max(1,npages(N[int(v)][5])) if int(v) in N else 1 for v in new}); put(O)
+        v=R[0][0]; again=a.execute("select 1 from scan where volume_id=? and again=1 and state='wait'",(v,)).fetchone(); c=main()
+        n=c.execute("select count(*) from page p join page_read r on r.page_id=p.id where p.volume_id=?",(v,)).fetchone()[0]; F=[(x[0],x[1]) for x in c.execute("select f.id,exists(select 1 from pose q where q.figure_id=f.id and q.source='sam3d_body') from figure f join page p on p.id=f.page_id where p.volume_id=? and f.pose_chance>=?",(v,cutoff()))]; c.close(); W=D=0
+        for k in range(0,len(F),900): i=','.join(str(x[0]) for x in F[k:k+900]); W+=a.execute(f'select count(*) from who where figure_id in({i})').fetchone()[0]; D+=a.execute(f'select count(*) from pose3d where figure_id in({i})').fetchone()[0]
+        D+=sum(x[1] for x in F); a.close(); pg=O[str(v)]; p=pace(); f=min(1,n/pg)
+        if again and p['find']: f=W=D=0; F=[]
+        q=lambda x:f*(min(1,x/len(F)) if F else 1) if f>=1 else 0
+        now=dict(find=f,who=q(W),body=q(D)); text=dict(find=[n if f else 0,pg],who=[W,len(F)],body=[D,len(F)]); S=set(L); T=sum(O.values()); done=sum(k for x,k in O.items() if x not in S); K=[k for k in SHARE if p[k]]
+        ST_=[dict(k=k,f=now[k],n=text[k][0],of=text[k][1]) for k in K]; w=sum(SHARE[k] for k in K)
+        for s in ST_: s['w']=SHARE[s['k']]/w
+        x=sum(s['f']*s['w'] for s in ST_); return dict(pc=min(99,int(100*x)),whole=min(99,int(100*(done+pg*x)/T)),steps=ST_,at=sum(x not in S for x in O)+1,all=len(O),step=next((k for k in K if now[k]<1),K[-1]))
+def unline(V):
+    """chapters you took out of the line don't count as done"""
+    with RL:
+        a=app(); r=a.execute("select v from kv where k='run'").fetchone(); O=json.loads(r[0]) if r else {}
+        for v in V: O.pop(str(v),None)
+        a.execute("insert into kv values('run',?) on conflict(k) do update set v=excluded.v",(json.dumps(O),)); a.commit(); a.close()
+def queue(sid):
+    """the waiting chapters of one series"""
+    R=[r for r in waiting()[1:]]; N=series_of([r[0] for r in R]); return [dict(id=v,name=label_(N[v]),pages=npages(N[v][5])) for v,_,mv in R if v in N and N[v][6]==sid and mv]
+def steps(): p=pace(); return {k:p[k] for k in('find','covers','who','body','cj','cb')}
 def scannow():
     """what the scanner on this computer does at this moment, for the Scanning tab"""
     p=pace(); a=app(); n=a.execute("select (select count(*) from scan)+(select count(*) from import where state in('reading','reading3d'))").fetchone()[0]; u=a.execute("select (select count(*) from now)+(select count(*) from try where state='wait')").fetchone()[0]; a.close(); q=p['pace']=='quiet'; w=machine.hold(p) if n else machine.testing(); late=False
@@ -265,7 +317,7 @@ def scannow():
     elif n: t=('Scanning quietly' if q else 'Scanning at full speed')+{'night':', until 7:00','away':', until you’re back'}.get(p['when'],''); late=bool(W and W.poll() is None and W.quiet!=q)
     elif u: t='Reading what you asked for'
     else: t='Scanning in the cloud' if cloud.state()['running'] else 'Nothing in line'
-    return dict(pace=p['pace'],when=p['when'],paused=bool(p.get('paused')),text=t,late=late,line=n,**inline(),awake=machine.says(p,w) if n else '')
+    return dict(pace=p['pace'],when=p['when'],paused=bool(p.get('paused')),text=t,late=late,line=n,steps=steps(),run=run(),**inline(),awake=machine.says(p,w) if n else '')
 GT=dict(run=None)
 def tested(): return bool(GT['run'] and GT['run'].poll() is None)
 def starttest():
@@ -308,7 +360,7 @@ def importing():
         S.append(o)
     for o in S: o['tmac'],o['tcloud']=[T[p]['series'].get(o['id'],T[p]['page']) for p in('mac','cloud')]
     for p in T: T[p].pop('series')
-    return dict(cloud.state(),series=S,second=cloud.SECOND,stats=T,store=dict(st,speed=J['speed']),chip=machine.me().get('chip'),cores=os.cpu_count(),gpu=gpustate(),pace=scannow())
+    return dict(cloud.state(),series=S,second=cloud.SECOND,stats=T,store=dict(st,speed=J['speed']),chip=machine.me().get('chip'),cores=os.cpu_count(),gpu=gpustate(),pace=scannow(),steps=steps())
 def gpustate():
     """this computer's own graphics: what the test found, or how far it is"""
     o=dict(cuda=nvidia(),card=False)
@@ -518,6 +570,7 @@ class H(BaseHTTPRequestHandler):
             if n=='wall': return s.out(wall(q))
             if n=='common': return s.out(common.common())
             if n in('cloud','importing'): cloud.check(); return s.out(dict(importing(),here=s.here()))
+            if n=='queue': return s.out(queue(int(p[2])))
             if n=='cast': return s.out(castof(int(p[2])))
             if n=='members': return s.out(cast.members(int(p[2])))
             if n=='score': return s.out(score())
@@ -554,8 +607,11 @@ class H(BaseHTTPRequestHandler):
             return s.out(L)
         if a=='add': return s.out(add(d.get('items',[]),str(d.get('method',''))[:40],bool(d.get('scan',True))))
         if a=='scan':
+            if not d.get('stop') and not d.get('again'):
+                V=set(map(int,d['vids'])); d['vids']=[v for v in d['vids'] if int(v) in {k['id'] for x in library() for k in x['chapters'] if k['id'] in V and kind(k) in here()|{'mac','cloud'}}]
+                if not d['vids']: raise No('The steps you chose have nothing to do here. Change them in Scan settings.')
             if not d.get('stop'): return s.out(dict(others=enqueue(d['vids'],bool(d.get('again')),d.get('rest'))))
-            z=app(); z.executemany('delete from scan where volume_id=?',[(int(v),) for v in d['vids']]); z.commit(); z.close(); return s.out(dict(others=0))
+            unline(d['vids']); z=app(); z.executemany('delete from scan where volume_id=?',[(int(v),) for v in d['vids']]); z.commit(); z.close(); return s.out(dict(others=0))
         if a=='scanhere':
             F=picked(set(map(int,d.get('series',[]))),'mac',bool(d.get('again')),d.get('vids'))
             if not F: raise No('Everything you chose is already scanned.')
@@ -569,9 +625,22 @@ class H(BaseHTTPRequestHandler):
             if d.get('pace') in('full','quiet'): k['pace']=d['pace']
             if d.get('when') in('any','away','night'): k['when']=d['when']
             if 'paused' in d: k['paused']=bool(d['paused'])
+            for x in('find','covers','who','body'):
+                if x in d: k[x]=bool(d[x])
+            if d.get('cj') in('sdpose','sdpose_l','dwpose'): k['cj']=d['cj']
+            if d.get('cb') in('cloud','mac','off'): k['cb']=d['cb']
+            q={**pace(),**k}
+            if not(q['find'] or q['body']): raise No('Keep one of these two on: figures and joints, or 3D bodies.')
             setpace(**k); return s.out(scannow())
+        if a=='line':      # the queue: move chapters to the front, or take them out. sid means all waiting chapters of a series
+            V=[int(v) for v in d.get('vids') or []] or [x['id'] for x in queue(int(d['sid']))]
+            if d.get('do')=='drop': unline(V)
+            z=app(); t=(z.execute("select min(at) from scan where state='wait'").fetchone()[0] or time.time())-1
+            if d.get('do')=='first': z.executemany("update scan set at=? where volume_id=? and state='wait'",[(t+n*1e-5,v) for n,v in enumerate(V)])
+            elif d.get('do')=='drop': z.executemany('delete from scan where volume_id=?',[(v,) for v in V])
+            z.commit(); z.close(); return s.out(scannow())
         if a=='scanstop':
-            z=app(); n=z.execute("delete from scan where state='wait'").rowcount; z.commit(); z.close(); return s.out(dict(n=n))
+            z=app(); unline([r[0] for r in z.execute("select volume_id from scan where state='wait'").fetchall()]); n=z.execute("delete from scan where state='wait'").rowcount; z.commit(); z.close(); return s.out(dict(n=n))
         if a=='scanall': scanall(bool(d.get('on'))); return s.out({'ok':1})
         if a=='remove':
             if other_reader(): raise No('The scan in Terminal is still running. Wait until it’s done, or pause it with Ctrl+C, then remove this.')
@@ -621,7 +690,7 @@ class H(BaseHTTPRequestHandler):
                 if not 0<cap<=100: raise No('Set a spending limit between $0.10 and $100.')
                 F=[f for _,f in picked(set(map(int,d.get('series',[]))),'cloud',again,d.get('vids'))]
                 if not F: raise No('Everything you chose is already scanned.')
-                if not cloud.start(F,cap,again,lambda f:_w.clear(),bodies=not d.get('joints')): raise No('A cloud scan is already running.')
+                if not cloud.start(F,cap,again,lambda f:_w.clear(),bodies=pace()['cb']=='cloud',model=pace()['cj']): raise No('A cloud scan is already running.')
                 return s.out(cloud.state())
         if a=='try':
             t=re.sub(r'[^a-z0-9]','',str(d.get('token')))[:40]; return s.out(dict(id=trynew(t,os.path.join(STAGE,t))))

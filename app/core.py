@@ -4,9 +4,11 @@ HERE=os.path.dirname(os.path.abspath(__file__)); ROOT=os.path.dirname(HERE); sys
 MAIN=os.environ.get('MANGA_DB',ROOT+'/mangaposer.db'); APPDB=os.environ.get('MANGA_APPDB',ROOT+'/app.db'); LIB=ROOT+'/library'; CACHE=ROOT+'/cache'; IMG=('.webp','.jpg','.jpeg','.png')
 JN='head r_shoulder r_elbow r_wrist l_shoulder l_elbow l_wrist r_hip r_knee r_ankle l_hip l_knee l_ankle'.split()
 def pace():
-    """how hard and when this computer scans: pace full or quiet, when any, away or night, and paused if you pressed Pause"""
-    try: return dict(dict(pace='full',when='any'),**json.load(open(CACHE+'/pace.json')))
-    except Exception: return dict(pace='full',when='any')
+    """how hard and when this computer scans: pace full or quiet, when any, away or night, and paused if you pressed Pause.
+    The steps here: find (figures and joints), covers (the second finder), who (characters), body (3D). In the cloud: cj, which model reads the joints, and cb, where the 3D bodies are fitted"""
+    d=dict(pace='full',when='any',find=True,covers=True,who=True,body=True,cj='sdpose',cb='cloud')
+    try: return {**d,**json.load(open(CACHE+'/pace.json'))}
+    except Exception: return d
 def holding():
     try: f=CACHE+'/pace_now'; return open(f).read() if time.time()-os.path.getmtime(f)<40 else ''
     except OSError: return ''
