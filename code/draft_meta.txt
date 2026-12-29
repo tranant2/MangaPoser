@@ -1,0 +1,95 @@
+# figure | character (a description unless the name appears in the page text, as for Siora; blank = unsure) | action.  Read by an AI from the art, unconfirmed.
+1|Striped-shirt child|standing
+3|Dark-haired boy|arms crossed
+10|Glasses boy|walking
+12|Twin-tail girl|kneeling
+21|Dark-haired boy|sitting
+24|Dark-haired boy|sitting cross-legged
+25|Twin-tail girl|standing
+26|Twin-tail girl|hands behind back
+27|Dark-haired boy|arms crossed
+28|Dark-haired boy|standing
+32|Twin-tail girl|crouching
+36||holding something
+38|Older man in suit|standing
+39||standing
+45|Twin-tail girl|standing
+48|Dark-haired boy|gesturing
+53|Twin-tail girl|hugging knees
+54|Dark-haired boy|reaching out
+56|Dark-haired boy|standing
+58|Dark-haired boy|
+60|Twin-tail girl|
+62|Twin-tail girl|hugging knees
+63|Dark-haired boy|sitting
+65|Dark-haired boy|sitting cross-legged
+66|Twin-tail girl|sitting
+75|Dark-haired boy|standing
+87|Old man|sitting
+93|Man in black suit|hands behind back
+98|Bob-haired woman|
+100|Bob-haired woman|sitting
+103||standing
+106|Man in black suit|sitting
+108|Man in black suit|sitting
+111||standing
+124|Bob-haired woman|holding something
+129|Man in black suit|
+130||standing
+138|Woman with bun|kneeling
+141||gesturing
+147|Man in black suit|standing
+150|Man in black suit|standing
+152|Short-haired woman|arms crossed
+163||holding something
+166|Woman with bun|hands clasped
+167|Man in black suit|hands behind back
+170|Fox-mask figure|crouching
+177|Kimono man|kneeling
+178|Kimono man|kneeling
+179|Kimono man|kneeling
+183|Capped fighter|standing
+185|Capped fighter|
+197|Masked brute|sitting
+199|Bob-haired child|kneeling
+202|Capped fighter|standing
+211|Hooded giant|standing
+218||covering face
+224||running
+253||
+254|Sleeveless man|gesturing
+257|Sleeveless man|lunging
+271|Blue-haired kid|gesturing
+276|Blue-haired kid|crouching
+278|Blue-haired kid|sitting
+280|Bald man|sitting
+282|Bald man|gesturing
+283|Blue-haired kid|gesturing
+284|Bald man|hand behind head
+285|Bald man|eating
+291|Old man with cane|standing
+297|Blue-haired kid|hands clasped
+298|Bald man|arms crossed
+301|Blue-haired kid|eating
+304|Bald man|cooking
+314|Blue-haired kid|cooking
+333|Bald man|eating
+343|Blue-haired kid|standing
+344|Bald man|reaching up
+347|Blue-haired kid|gesturing
+351|Blue-haired kid|hands clasped
+352|Bald man|walking
+353|Bald man|gesturing
+358|Blue-haired kid|running
+359|Blonde woman|standing
+364|Siora|standing
+371|Blonde woman|standing
+372||painting
+376|Siora|gesturing
+377||sitting
+408||sitting
+409||sitting
+411||sitting
+414|Siora|hugging knees
+416|Siora|sitting
+417|Blonde woman|sitting

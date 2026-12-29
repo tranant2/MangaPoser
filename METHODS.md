@@ -1,0 +1,30 @@
+# What each method does
+
+Finding a pose takes three steps: find the figures on a page, read each figure's joints, compare poses.
+
+## 1. Find figures and characters
+- **Manga109 YOLO** (2023): looks at the page once and draws boxes around bodies, faces, panels and text. Trained on manga.
+- **CCIP** (2023): turns a character into a list of numbers so that two drawings of the same character land close together.
+
+## 2. Read the joints
+- **MediaPipe** (2020) and **MoveNet** (2021): fast readers trained on photos of people. Drawn proportions confuse them.
+- **DWPose** (2023): a larger reader, trained by copying an even larger one. Best on manga here.
+
+## 3. Compare poses
+- **2022 paper**: measures the distance between every pair of joints. Ignores direction, so it can't tell front from back or left from right.
+- **Round 1 matcher**: compares the angle of each limb on the page, plus facing. Big body parts count most.
+- **3D body fit** (idea from 2016): bends a simple 3D mannequin until its joints land on the drawn ones, then compares mannequins.
+- **3D library lookup** (idea from 2017): keeps many random 3D poses, finds the ones whose shadow looks like the drawing, and borrows their depth.
+- **Neural network** (idea from 2017): a small network that saw 240,000 made-up 3D poses and guesses depth from flat joints.
+- **3D + round 1**: averages the two kinds of comparison. Best without help.
+- **+ depth tags**: the same, but someone (you or an AI looking at the picture) says whether each limb points toward, flat or away. Best overall.
+
+## The final model (December 2026)
+1. **Manga109 YOLO** finds figures, faces and panels.
+2. **DWPose** marks the joints.
+3. **Close-up check**: skips figures with no readable pose. In a test on 200 random figures it kept 93% of real poses and skipped 69% of the rest.
+4. **SAM 3D Body** (Meta, CVPR 2026) looks at the drawing itself and builds a full 3D body, so it can tell whether an arm points at you.
+5. **Matching**: half 3D directions from SAM 3D Body, half the round 1 matcher.
+
+Match percentage: 100% = same pose, 0% = no closer than two random figures. Of pairs scoring 80% or more, 68% were among the closest tenth by eye; at 50-60% it was 25%.
+Tried and left out because they did not help: reading each figure twice (mirrored), fixing swapped left and right, averaging joints from both readers.

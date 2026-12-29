@@ -1,0 +1,25 @@
+description,first,top10,typical_rank,trap_limb,trap_back,quality,redraw
+facing,0.0,1.0,576.5,50.0,99.58,56.67,nan
++ forearms,15.0,51.67,10.0,63.35,99.58,81.46,nan
++ thighs,54.17,89.67,1.0,75.42,99.58,96.28,nan
++ upper arms,78.67,97.33,1.0,86.56,99.58,98.71,nan
++ head,84.67,98.67,1.0,86.56,99.58,99.61,nan
++ torso,84.67,99.17,1.0,86.56,99.58,99.92,nan
++ shins,96.17,99.83,1.0,98.15,99.58,100.0,0.0
+all but facing,95.0,100.0,1.0,98.15,50.0,68.41,nan
+all but torso,96.33,99.83,1.0,98.15,99.58,99.64,nan
+all but head,94.17,99.83,1.0,98.15,99.58,99.32,nan
+all but upper arms,87.0,99.5,1.0,87.0,99.58,97.26,nan
+all but forearms,84.17,98.5,1.0,84.8,99.58,88.69,nan
+all but thighs,91.0,99.17,1.0,86.08,99.58,89.97,nan
+all but shins,84.67,99.17,1.0,86.56,99.58,99.92,nan
+"flat 2D lines only, no facing, no depth",47.67,77.17,2.0,50.0,50.0,61.27,nan
+"exact, no depth at all",58.67,84.67,1.0,50.0,99.58,96.12,5.14
+exact + 3 depth levels,72.0,94.67,1.0,91.52,99.58,98.28,3.28
+exact + 5 depth levels,79.17,97.33,1.0,91.52,99.58,98.27,2.28
+"16 directions, 3 depths, 16 facings",64.33,91.67,1.0,91.52,98.43,94.4,5.11
+"16 directions, 5 depths, 16 facings",70.67,94.0,1.0,91.52,98.64,94.33,4.42
+"12 directions, 3 depths, 8 facings",59.17,90.17,1.0,91.52,98.32,90.1,5.8
+"8 directions, 3 depths, 8 facings",51.0,83.83,1.0,91.52,98.32,88.84,6.91
+"8 directions, no depth, 8 facings",26.83,59.17,5.5,50.0,98.95,83.43,8.36
+"8 directions, 3 depths, 4 facings",50.33,82.0,1.5,91.52,92.24,88.52,7.2

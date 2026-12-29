@@ -1,0 +1,21 @@
+[project]
+name = "mangaposer"
+version = "0.1.0"
+description = "Find manga figures by pose"
+requires-python = ">=3.11,<3.14"
+dependencies = [
+    "numpy>=2",
+    "scipy",
+    "scikit-learn>=1.8",
+    "opencv-python-headless>=4.10,<5",
+    "onnxruntime",
+    "pillow",
+    "modal>=1.7.1",
+]
+
+[dependency-groups]
+old = ["ai-edge-litert"]   # only for testing the old MediaPipe model
+
+[tool.uv]
+package = false
+default-groups = []

@@ -1,0 +1,171 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Manga pose finder</title>
+<meta name="claude:search" content="A pose search prototype for artists. Pick a manga figure and the page ranks other figures by how similar the pose is, cropped live from full manga pages. Switch between matching methods, or fit a 3D body by hand by dragging joints and tagging limb depth, and filter by series, facing and stance. Black and white with light blue pencil lines; a visual reference finder.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#121314);--ink:light-dark(#111,#f1f1ee);--mute:light-dark(#5b5f63,#a7abb0);--line:light-dark(#d5d7d9,#383b3e);--blue:light-dark(#0878b8,#62c2f5);--pale:light-dark(#dff2fc,#12384c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 "Zen Kaku Gothic New",system-ui,sans-serif;overflow-x:clip}
+main,footer{max-width:1320px;margin:auto;padding-block:22px;padding-left:max(3vw,16px,env(safe-area-inset-left,0px));padding-right:max(3vw,16px,env(safe-area-inset-right,0px))}
+h1{font:400 34px/1.05 "Dela Gothic One",sans-serif;margin:0 0 4px}h2{font-size:18px;margin:0 0 8px}p{margin:0 0 14px;max-width:66ch}
+.app{display:grid;grid-template-columns:300px minmax(0,1fr);gap:28px;margin-top:18px}
+.crop{position:relative;overflow:hidden;background:#fff;width:100%}.crop img{position:absolute;max-width:none}.crop svg{position:absolute;inset:0;width:100%;height:100%}
+#q{border:3px solid var(--ink)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:18px 14px;align-items:start}
+.card{all:unset;cursor:pointer;display:block}.card .crop{height:210px;border:2px solid var(--ink)}.card:hover .crop{border-color:var(--blue)}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.cap{display:flex;justify-content:space-between;gap:6px;font-size:14px;padding-top:4px}.cap b{color:var(--blue)}.sub{font-size:13px;color:var(--mute)}
+.bar{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:end;margin-bottom:18px}
+label{font-size:14px;color:var(--mute);display:block}select,button.b{font:500 16px inherit;font-family:inherit;min-height:44px;padding:0 12px;border:2px solid var(--ink);background:var(--bg);color:var(--ink);border-radius:0}button.b{cursor:pointer;font-weight:700}button.b[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+input[type=range]{width:100%;height:32px;accent-color:var(--blue);margin:0}.w{display:grid;grid-template-columns:104px 1fr 34px;gap:8px;align-items:center;font-size:14px}.w span:last-child{text-align:right;color:var(--mute)}
+details{margin-top:16px}summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center}
+dialog{border:3px solid var(--ink);background:var(--bg);color:var(--ink);padding:14px;max-width:min(94vw,720px);max-height:92vh}dialog::backdrop{background:#000a}#pg{position:relative}#pg img{display:block;width:100%}#pg i{position:absolute;border:4px solid #0a90dc}
+footer{border-top:2px solid var(--ink);font-size:14px;color:var(--mute)}a{color:var(--blue)}
+@media(max-width:760px){.app{grid-template-columns:1fr}.left{display:grid;grid-template-columns:42% 1fr;gap:0 16px}.left details{grid-column:1/-1}.grid{grid-template-columns:repeat(auto-fill,minmax(104px,1fr))}.card .crop{height:165px}}
+.app.edit{grid-template-columns:400px minmax(0,1fr)}#ed{display:block;width:100%;max-height:520px;border:3px solid var(--ink);background:#fff;touch-action:none;cursor:grab}#man{display:block;width:100%;height:230px;border:2px solid var(--line);touch-action:pan-y;cursor:ew-resize;margin-top:6px}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0;align-items:center}.tg{display:grid;grid-template-columns:88px 1fr 1fr;gap:6px 8px;align-items:center;font-size:14px}.tg select{width:100%;padding:0 6px}.key{font-weight:700}.R{color:light-dark(#c2410c,#ff9a62)}.L{color:var(--blue)}button.b:disabled{opacity:.4;cursor:default}h3{font-size:16px;margin:16px 0 6px}
+@media(max-width:760px){.app.edit,.app.edit .left{display:block}.app.edit>div+div{margin-top:24px}}
+#cmp{margin-bottom:24px}#fits{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}#fits>div{border:2px solid var(--line);padding:8px;text-align:center;font-size:14px}#fits>div:first-child{border-color:var(--ink)}#fits b{display:block;min-height:21px}#fits svg{display:block;width:100%;height:170px;touch-action:pan-y;cursor:ew-resize}@media(max-width:760px){#fits{grid-template-columns:repeat(2,minmax(0,1fr))}}#fits button{width:100%;font-size:14px;padding:0 4px}
+.meta{display:grid;grid-template-columns:76px 1fr;gap:8px;align-items:center;margin-top:12px}.meta input{width:100%;min-height:44px;font:500 16px inherit;font-family:inherit;padding:0 10px;border:2px solid var(--line);background:var(--bg);color:var(--ink);border-radius:0}.bar select{max-width:190px}
+#dl{display:grid;grid-template-columns:104px 1fr;gap:4px 12px;margin:0 0 12px;font-size:14px}#dl dt{color:var(--mute)}#dl dd{margin:0;overflow-wrap:anywhere}
+.cap b{font-size:16px}#fits .pc{display:block;font-weight:700;color:var(--blue);min-height:21px}
+</style>
+<main>
+<h1>Manga pose finder</h1>
+<p>Pick any figure to find poses like it. The percentage shows how close each pose is: 100% is the same pose, 0% is no closer than a random figure. Use Fit by hand to see every model’s fit and correct it yourself. 94 test figures from 5 series, each cropped live from its original page.</p>
+<div class="app" id="app"><div class="left"><div id="q"></div><div><h2 id="qn" style="margin-top:10px"></h2>
+<button class="b" id="show">See it on the page</button> <button class="b" id="fav" aria-pressed="false">Favorite</button>
+<div class="meta"><label for="mc">Character</label><input id="mc" list="cl" maxlength="80" placeholder="Not named yet"><label for="ma">Action</label><input id="ma" list="al" maxlength="60" placeholder="Not set"><datalist id="cl"></datalist><datalist id="al"></datalist></div><p class="sub" id="ms" role="status"></p></div>
+<section id="hf" hidden aria-label="Fit by hand">
+<p class="sub" style="margin-top:8px">Drag the dots onto the body. <span class="key R">Orange is their right</span>, <span class="key L">blue is their left</span>. Dashed dots are hidden joints and don't count.</p>
+<svg id="ed" tabindex="0" role="application" aria-label="Figure with draggable joints. Select a joint, then move it with the arrow keys."></svg>
+<div class="row"><button class="b" id="vis">Hide joint</button><button class="b" id="undo">Undo</button><button class="b" id="orig">Reset</button><span class="sub" id="jn"></span></div>
+<h3>Where does each part point?</h3><div class="tg" id="tg"></div>
+<h3>3D check</h3><svg id="man" viewBox="-2.1 -1.7 4.2 3.7" role="img" aria-label="3D figure built from your fit"></svg>
+<div class="w" style="grid-template-columns:104px 1fr 46px;margin-top:6px"><label for="spin">Spin view</label><input type="range" id="spin" min="-180" max="180" value="35"><span id="spv">35°</span></div>
+<div class="w" style="grid-template-columns:104px 1fr 46px"><label for="yaw">Body faces</label><input type="range" id="yaw" min="-180" max="180"><span id="yv"></span></div>
+<p class="sub">Body faces: 0° is toward you, 90° is right, 180° is away.</p>
+<div class="row"><button class="b" id="save" aria-pressed="true">Save fit</button><button class="b" id="next">Next unfitted</button></div><p class="sub" id="sv" role="status"></p></section>
+<details id="info" open><summary>All details</summary><dl id="dl"></dl></details>
+<details id="wd"><summary>What counts most</summary><div id="ws"></div><button class="b" id="reset">Reset</button></details></div>
+<div><div class="bar">
+<label for="m">Method<br><select id="m"><option value="final" selected>Final model</option><option value="hand">Fit by hand</option><option value="r1">Round 1: flat joints</option></select></label>
+<label for="s">Series<br><select id="s"><option value="">All</option></select></label>
+<label for="f">Facing<br><select id="f"><option value="">Any</option><option>front</option><option>side</option><option>back</option></select></label>
+<label for="st">Stance<br><select id="st"><option value="">Any</option></select></label>
+<label for="ch">Character<br><select id="ch"></select></label>
+<label for="cr">Crop<br><select id="cr"><option value="">Any</option><option>full body</option><option>knees up</option><option>waist up</option><option>bust</option></select></label>
+<label for="ac">Action<br><select id="ac"></select></label>
+<button class="b" id="fo" aria-pressed="false">Favorites only</button><button class="b" id="cv" aria-pressed="true">Same body parts only</button><button class="b" id="sk" aria-pressed="false">Show joints</button><button class="b" id="rnd">Random figure</button></div>
+<section id="cmp" hidden><h2>How each model fits this figure</h2><p class="sub">The percentage shows how much each model agrees with your fit on the parts you can see. Drag any figure to turn it and see where they disagree on depth.</p>
+<div class="row"><button class="b" data-v="0">Front</button><button class="b" data-v="35">Angled</button><button class="b" data-v="90">Side</button></div><div id="fits"></div><h2 style="margin:22px 0 0">Closest poses to your fit</h2></section>
+<div class="grid" id="g" aria-live="polite">Loading figures…</div></div></div>
+</main>
+<dialog id="d"><div class="bar" style="justify-content:space-between"><b id="dn"></b><button class="b" id="x">Close</button></div><div id="pg"></div></dialog>
+<footer>Artwork: <a href="https://github.com/mantra-inc/open-mantra-dataset">OpenMantra dataset</a>, Hinami, Ishiwatari, Yasuda and Matsui, "Towards Fully Automated Manga Translation" (AAAI 2021), licensed <a href="https://creativecommons.org/licenses/by-nc/4.0/">CC BY-NC 4.0</a>, shown cropped. Joints, depth tags, character descriptions and actions were read by eye by an AI and can be a little off.</footer>
+<script>{
+const $=i=>document.getElementById(i),J={H:0,RS:1,RE:2,RW:3,LS:4,LE:5,LW:6,RH:7,RK:8,RA:9,LH:10,LK:11,LA:12},MIR=[0,4,5,6,1,2,3,10,11,12,7,8,9];
+const LIMB=[['uparm',1,2],['uparm',4,5],['forearm',2,3],['forearm',5,6],['thigh',7,8],['thigh',10,11],['shin',8,9],['shin',11,12]];
+const W0={torso:20,facing:18,thigh:18,uparm:16,forearm:12,head:8,shin:8,knee:0,hand:0},NM={torso:'Torso tilt',facing:'Front or back',thigh:'Thighs',uparm:'Upper arms',forearm:'Forearms',head:'Head',shin:'Shins',knee:'Knee height',hand:'Hand place'};
+let RK={},W={...W0},F=[],P={},q=0,sk=false,cv=true;
+const mid=(a,b)=>[(a[0]+b[0])/2,(a[1]+b[1])/2],ang=(a,b)=>Math.atan2(b[1]-a[1],b[0]-a[0])*180/Math.PI,len=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+function feat(k){const h=(...n)=>n.every(i=>k[i])?1:0,sc=h(1,4);if(!sc)return null;let hc=h(7,10),ms=mid(k[1],k[4]),mh=hc?mid(k[7],k[10]):null;
+ if(!hc&&(k[7]||k[10])){mh=k[7]||k[10];hc=.6}const size=Math.max(1.2*len(k[1],k[4]),mh?len(ms,mh):0),f={torso:[[mh?ang(ms,mh):0,hc]],head:[[k[0]?ang(ms,k[0]):0,h(0)]]};
+ for(const[g,a,b]of LIMB){const c=h(a,b);(f[g]??=[]).push([c?ang(k[a],k[b]):0,c?Math.min(1,len(k[a],k[b])/(.35*size)):0])}
+ f.knee=[8,11].map(i=>[k[i]?[(k[i][1]-ms[1])/size,0]:[0,0],h(i)]);f.hand=[3,6].map(i=>[k[i]?[(k[i][0]-ms[0])/size,(k[i][1]-ms[1])/size]:[0,0],h(i)]);
+ f.facing=[Math.max(-.9,Math.min(.9,(k[4][0]-k[1][0])/size))/.9,sc];return f}
+function dd(f,g){let n=0,d=0,t=0;for(const r in W){const w=W[r];if(!w)continue;if(r=='facing'){n+=w*Math.min(1,Math.max(0,Math.abs(f[r][0]-g[r][0])-.25));d+=w;t+=w;continue}
+ f[r].forEach(([a,ca],i)=>{const[b,cb]=g[r][i],e=w/f[r].length,c=Math.sqrt(ca*cb);t+=e;if(!c)return;const v=Array.isArray(a)?(Math.hypot(a[0]-b[0],a[1]-b[1])-.12)/.7:(Math.abs(((a-b+180)%360+360)%360-180)-12)/78;n+=e*c*Math.min(1,Math.max(0,v));d+=e*c})}
+ return d?n/d+.25*Math.max(0,.6-d/t)+.12*(1-d/t):1}
+const mirror=k=>MIR.map(i=>k[i]&&[-k[i][0],k[i][1]]);
+function dist(a,b){if(!a.ft||!b.ft)return[1,false];const d=dd(a.ft,b.ft),m=dd(a.ft,b.m)+.02;return m<d?[m,true]:[d,false]}
+window.poseDist=(i,j)=>dist(F[i],F[j])[0];
+const nice=s=>({tojime_no_siora:'Bound Eye Siora',tencho_isoro:'Tencho Isoro',balloon_dream:'Balloon Dream'}[s]||s.replaceAll('_',' ').replace(/^./,c=>c.toUpperCase())),BO=[[1,4],[7,10],[1,7],[4,10],[1,2],[2,3],[4,5],[5,6],[7,8],[8,9],[10,11],[11,12]];
+function crop(x,flip,r){const p=P[x.page],[a,b,c,d]=x.b;let w=c-a,h=d-b,cw=w,ch=h;if(r){if(w/h<r)cw=h*r;else ch=w/r}
+ const ox=a-(cw-w)/2,oy=b-(ch-h)/2,sv=sk?`<svg viewBox="${ox-a} ${oy-b} ${cw} ${ch}">${BO.filter(([i,j])=>x.k[i]&&x.k[j]).map(([i,j])=>`<line x1="${x.k[i][0]}" y1="${x.k[i][1]}" x2="${x.k[j][0]}" y2="${x.k[j][1]}" stroke="#0a9be8" stroke-width="${h/60}" stroke-linecap="round"/>`).join('')}</svg>`:'';
+ return`<div class="crop" style="${r?'':`aspect-ratio:${w}/${h};width:min(100%,${440*w/h}px);margin:auto;`}${flip?'transform:scaleX(-1)':''}"><img loading="lazy" alt="" src="pages/${x.page}.jpg" style="width:${p.w/cw*100}%;height:${p.h/ch*100}%;left:${-ox/cw*100}%;top:${-oy/ch*100}%">${sv}</div>`}
+const ST={stand:'standing',floor:'on the floor',sit:'sitting',run:'running',u:'legs not shown'};
+const TT=['Torso',null,null,'Upper arm','Upper arm','Forearm','Forearm','Thigh','Thigh','Shin','Shin'],WT=[.16,.2,.06,.08,.08,.06,.06,.1,.1,.05,.05],MP=[0,1,2,4,3,6,5,8,7,10,9],BN={3:[1,2],4:[4,5],5:[2,3],6:[5,6],7:[7,8],8:[10,11],9:[8,9],10:[11,12]},JN=['Head','Right shoulder','Right elbow','Right wrist','Left shoulder','Left elbow','Left wrist','Right hip','Right knee','Right ankle','Left hip','Left knee','Left ankle'];
+let mt={},fo=false,wq=Promise.resolve();const mOf=x=>({c:x.c||'',a:x.a||'',fav:false,...mt[x.id]}),esc=t=>String(t).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+function lists(){const fill=(i,k,first)=>{const e=$(i),v=e.value,o=[...new Set(F.map(x=>mOf(x)[k]).filter(Boolean))].sort((a,b)=>a.localeCompare(b));e.innerHTML=`<option value="">${first}</option>`+o.map(t=>`<option value="${esc(t)}">${esc(t)}</option>`).join('');e.value=o.includes(v)?v:'';return o.map(t=>`<option value="${esc(t)}">`).join('')};$('cl').innerHTML=fill('ch','c','Any');$('al').innerHTML=fill('ac','a','Any')}
+const PART=['Torso','','Head','Right upper arm','Left upper arm','Right forearm','Left forearm','Right thigh','Left thigh','Right shin','Left shin'],DET={yolox_s:'YOLOX figure finder',anime_face:'Anime face finder',manga109_m:'Manga109 figure finder'};
+function details(){const x=F[q],o=mOf(x),p=P[x.page],n=x.i||{},b=x.b.map(Math.round),t=(g,w)=>{const l=PART.filter((c,i)=>c&&x.t[i]===g);return l.length?l.join(', '):w},has=JN.filter((_,j)=>x.k[j]),no=JN.filter((_,j)=>!x.k[j]);
+ const R=[['Series',nice(x.s)],['Page',p.n+(n.panel!=null&&n.panel>=0?', panel '+(n.panel+1):'')],['Character',o.c||'Not named yet'],['Action',o.a||'Not set'],['Favorite',o.fav?'Yes':'No'],['Shows',x.cr||'Not set'],['Facing',`${n.y}° (${x.f})`],['Stance',ST[x.st]],['Arms',n.arms||'Not set'],['Toward you',t(1,'None')],['Away',t(-1,'None')],['Joints seen',`${has.length} of 13`],['Not seen',no.length?no.join(', '):'None'],['Place on page',`${b[0]}, ${b[1]} to ${b[2]}, ${b[3]} px`],['Page size',`${p.w} × ${p.h} px`],['Found by',`${DET[n.det]||n.det||'Unknown'}${n.conf?', '+Math.round(n.conf*100)+'% sure':''}`],['Pose read by','AI, by eye'],['Read on',n.at],['Figure ID',x.id]];
+ $('dl').replaceChildren(...R.flatMap(([a,c])=>{const u=document.createElement('dt'),v=document.createElement('dd');u.textContent=a;v.textContent=c;return[u,v]}))}
+function showMeta(){details();const x=F[q],o=mOf(x);for(const[i,v]of[['mc',o.c],['ma',o.a]])if(document.activeElement!=$(i))$(i).value=v;$('fav').setAttribute('aria-pressed',!!o.fav);$('ms').textContent=mt[x.id]?'Your edit is saved.':x.c||x.a?'AI’s draft. Change it if it’s wrong.':''}
+function setMeta(ch){const x=F[q],id=x.id,n={...mOf(x),...ch};mt={...mt,[id]:n};lists();draw();if(!store){$('ms').textContent='Saving isn’t available in this view. This lasts until you close the page.';return}
+ $('ms').textContent='Saving…';wq=wq.then(()=>store.doc('meta/f'+id).set({fig:id,c:n.c,a:n.a,fav:!!n.fav,at:new Date().toISOString()})).then(()=>{if(F[q].id==id)$('ms').textContent='Your edit is saved.'},()=>{$('ms').textContent='That didn’t save. Try again.'})}
+const drafts={},hist={},cache={};let saved={},sel=null,md=null,store=null,canSave=null;
+const un=v=>{const l=Math.hypot(...v)||1;return v.map(a=>a/l)},cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+const pad=x=>.12*Math.max(x.b[2]-x.b[0],x.b[3]-x.b[1]);
+function auto(i){const x=F[i],k=x.k,w=x.b[2]-x.b[0],h=x.b[3]-x.b[1],P2=k.map(p=>p&&[...p]),u=Math.max(len(k[1],k[4]),.2*h),ms=mid(k[1],k[4]),e=pad(x),s=Math.sign(k[4][0]-k[1][0])||1;
+ const put=(j,b,dx,dy)=>{if(!P2[j])P2[j]=[Math.max(-e*.8,Math.min(w+e*.8,b[0]+dx)),Math.max(-e*.8,Math.min(h+e*.8,b[1]+dy))]};
+ put(0,ms,0,-.6*u);put(7,ms,-.3*u*s,1.3*u);put(10,ms,.3*u*s,1.3*u);for(const[a,b,c]of[[1,2,3],[4,5,6],[7,8,9],[10,11,12]]){put(b,P2[a],0,.7*u);put(c,P2[b],0,.6*u)}
+ return{p:P2,v:k.map(p=>p?1:0),t:x.t.map((t,p)=>TT[p]?t:null),yaw:null}}
+const fitOf=i=>drafts[i]||saved[i]||auto(i);
+function dirs(fit){const k=fit.p.map((p,j)=>fit.v[j]?p:null),D=Array.from({length:11},()=>[0,0,0]),C=Array(11).fill(0),sh=k[1]&&k[4];
+ if(!sh)return{k,D,C,V:C.map((_,p)=>fit.t[p]!=null?1:0)};
+ const ms=mid(k[1],k[4]),mh=k[7]&&k[10]?mid(k[7],k[10]):null,size=Math.max(1.35*len(k[1],k[4]),mh?len(ms,mh):0,k[0]?1.5*len(k[0],ms):0,1e-3),n2=(a,b)=>un([b[0]-a[0],b[1]-a[1]]);
+ let t=mh?n2(ms,mh):[0,1];D[0]=[-t[0],-t[1],0];C[0]=1;const z=Math.max(-1,Math.min(1,(k[4][0]-k[1][0])/size/.72));D[1]=[Math.sqrt(1-z*z)*(!k[0]||k[0][0]>=ms[0]?1:-1),0,z];C[1]=1;
+ if(k[0]){D[2]=[...n2(ms,k[0]),0];C[2]=1}
+ for(const p in BN){const[a,b]=BN[p];if(k[a]&&k[b]){D[p]=[...n2(k[a],k[b]),0];C[p]=Math.min(1,len(k[a],k[b])/size/.35)}}
+ fit.t.forEach((g,p)=>{if(g==null||!TT[p])return;const e=.7*g,has=Math.hypot(D[p][0],D[p][1])>.1,xy=has?un(D[p].slice(0,2)):[0,1],c=Math.sqrt(1-e*e);D[p]=[xy[0]*c,xy[1]*c,e];C[p]=has?1:.5});
+ if(fit.yaw!=null){const y=fit.yaw*Math.PI/180,f=[Math.sin(y),0,Math.cos(y)],d=dot(f,D[0]);D[1]=un(f.map((v,i)=>v-D[0][i]*d))}
+ return{k,D,C,V:C.map((c,p)=>c>0||fit.t[p]!=null?1:0)}}
+function desc(i){const f=fitOf(i);if(cache[i]?.f===f)return cache[i];const d=dirs(f);d.f=f;d.ft=feat(d.k);d.m=feat(mirror(d.k));d.Dm=MP.map(p=>[-d.D[p][0],d.D[p][1],d.D[p][2]]);d.Cm=MP.map(p=>d.C[p]);return cache[i]=d}
+function pdist(A,a,B,b){let n=0,s=0;for(let p=0;p<11;p++){const c=WT[p]*Math.sqrt(a[p]*b[p]);if(!c)continue;const g=Math.acos(Math.max(-1,Math.min(1,dot(A[p],B[p]))))*180/Math.PI;n+=c*Math.min(1,Math.max(0,(g-10)/80));s+=c}return n/Math.max(s,1e-9)}
+function pair(a,b){const x=pdist(a.D,a.C,b.D,b.C),y=pdist(a.D,a.C,b.Dm,b.Cm)+.02,w=W;W=W0;const r=dist(a,b)[0];W=w;return[Math.min(x,y),r,y<x]}
+function meds(){const A=F.map((_,i)=>{const d=dirs(auto(i));d.ft=feat(d.k);d.m=feat(mirror(d.k));d.Dm=MP.map(p=>[-d.D[p][0],d.D[p][1],d.D[p][2]]);d.Cm=MP.map(p=>d.C[p]);return d}),u=[],v=[];for(const a of A)for(const b of A){const o=pair(a,b);u.push(o[0]);v.push(o[1])}const m=a=>{a.sort((x,y)=>x-y);const h=a.length/2;return(a[h-1]+a[h])/2};return[m(u),m(v)]}
+function handRank(i){md??=meds();const a=desc(i),tot=WT.reduce((s,w,p)=>s+w*a.V[p],0);return F.map((x,j)=>{const b=desc(j),o=pair(a,b);const z=.5*o[0]/md[0]+.5*o[1]/md[1];return{x,i:j,d:[z,o[2]],pct:100*(1-z),cov:WT.reduce((s,w,p)=>s+w*a.V[p]*b.V[p],0)/tot>=.85-1e-9}})}
+window.handDist=(i,j)=>handRank(i)[j].d[0];
+const col=j=>j==0?'#111':j<=3||(j>=7&&j<=9)?'#ea580c':'#0a8fd6';
+function drawEd(){const x=F[q],f=fitOf(q),e=pad(x),w=x.b[2]-x.b[0]+2*e,h=x.b[3]-x.b[1]+2*e,p=P[x.page],r=Math.max(w,h)/62,ed=$('ed');
+ ed.setAttribute('viewBox',`${-e} ${-e} ${w} ${h}`);ed.style.aspectRatio=`${w}/${h}`;if(ed.dataset.q!=q){ed.dataset.q=q;ed.innerHTML=`<image href="pages/${x.page}.jpg" x="${-x.b[0]}" y="${-x.b[1]}" width="${p.w}" height="${p.h}" opacity=".72"/><g></g>`}
+ const L=([a,b])=>f.v[a]&&f.v[b]?`<line x1="${f.p[a][0]}" y1="${f.p[a][1]}" x2="${f.p[b][0]}" y2="${f.p[b][1]}" stroke="${[[1,4],[7,10],[1,7],[4,10]].some(c=>c[0]==a&&c[1]==b)?'#111':col(b)}" stroke-width="${r*.7}" stroke-linecap="round"/>`:'';
+ ed.querySelector('g').innerHTML=BO.map(L).join('')+f.p.map((c,j)=>`<circle cx="${c[0]}" cy="${c[1]}" r="${j==sel?r*1.7:r*1.2}" fill="${f.v[j]?col(j):'#fff'}" fill-opacity="${f.v[j]?1:.55}" stroke="${f.v[j]?'#fff':col(j)}" stroke-width="${r*.35}" ${f.v[j]?'':`stroke-dasharray="${r*.6}"`}/>`).join('');
+ $('jn').textContent=sel==null?'Select a dot to hide or show it.':JN[sel];$('vis').disabled=sel==null;$('vis').textContent=sel!=null&&!f.v[sel]?'Show joint':'Hide joint';$('undo').disabled=!hist[q]?.length;
+ const d=desc(q),y=f.yaw??Math.round(Math.atan2(d.D[1][0],d.D[1][2])*180/Math.PI);$('yaw').value=y;$('yv').textContent=y+'°';for(const s of $('tg').querySelectorAll('select'))s.value=f.t[s.dataset.p]??'';
+ $('sv').textContent=(canSave===false?'Saving isn’t available in this view. Your changes last until you close the page. ':'')+(drafts[q]?'Not saved yet. ':saved[q]?'Saved. ':'This is the AI’s reading. ')+`${Object.keys(saved).length} of ${F.length} figures fitted by hand.`;$('save').disabled=!store||!drafts[q];man()}
+function bodySvg(D,C,a){const T=Math.hypot(...D[0])?D[0]:[0,-1,0],Fr=Math.hypot(...D[1])?D[1]:[0,0,1],Lf=un(cross(Fr,T)),g=p=>Math.hypot(...D[p])>.1?D[p]:p==2?T:[0,1,0],add=(u,v,s)=>u.map((c,i)=>c+v[i]*s),X=[];
+ const nk=add([0,0,0],T,1);X[0]=add(nk,g(2),.42);for(const[s,S,ua,fa,Hp,th,sn]of[[-1,1,3,5,7,7,9],[1,4,4,6,10,8,10]]){X[S]=add(nk,Lf,s*.36);X[S+1]=add(X[S],g(ua),.6);X[S+2]=add(X[S+1],g(fa),.52);X[Hp]=add([0,0,0],Lf,s*.2);X[Hp+1]=add(X[Hp],g(th),.88);X[Hp+2]=add(X[Hp+1],g(sn),.84)}
+ const ch=add(add([0,0,0],T,.72),Fr,.02),c2=add(ch,Fr,.45),pr=v=>{const x=v[0]*Math.cos(a)+v[2]*Math.sin(a),z=-v[0]*Math.sin(a)+v[2]*Math.cos(a),k=1/(1-z*.13);return[x*k,v[1]*k,z]},Y=X.map(pr),ys=Y.map(v=>v[1]),cy=.15-(Math.min(...ys)+Math.max(...ys))/2,sc=Math.min(1.4,3.2/(Math.max(...ys)-Math.min(...ys)+.3)),ln=(u,v,c,w,o)=>({z:(u[2]+v[2])/2,s:`<line x1="${u[0]}" y1="${u[1]}" x2="${v[0]}" y2="${v[1]}" stroke="${c}" stroke-width="${w}" stroke-linecap="round" opacity="${o}"/>`});
+ const it=Object.entries(BN).map(([p,[i,j]])=>ln(Y[i],Y[j],col(j),p<7?.13:.17,C[p]>0?1:.22));const q4=[1,4,10,7].map(i=>Y[i]);it.push({z:q4.reduce((s,v)=>s+v[2],0)/4,s:`<polygon points="${q4.map(v=>v[0]+','+v[1]).join(' ')}" fill="var(--mute)" stroke="var(--mute)" stroke-width=".14" stroke-linejoin="round"/>`},{z:Y[0][2],s:`<circle cx="${Y[0][0]}" cy="${Y[0][1]}" r=".2" fill="var(--ink)"/>`},ln(pr(ch),pr(c2),'var(--ink)',.05,1));
+ return`<g transform="translate(0 ${cy*sc}) scale(${sc})">${it.sort((u,v)=>u.z-v.z).map(o=>o.s).join('')}</g>`}
+let MO=null;const MN=[['sam','SAM 3D Body (final)'],['fit','3D body fit'],['lib','Library lookup'],['net','Neural network'],['tags','Depth tags + 3D'],['read','AI’s hand reading']];
+function man(){const a=$('spin').value*Math.PI/180,d=desc(q);$('spv').textContent=$('spin').value+'°';$('man').innerHTML=bodySvg(d.D,d.C,a);if(!MO)return;const v=$('fits').querySelectorAll('svg');v[0].innerHTML=bodySvg(d.D,d.C,a);const pc=$('fits').querySelectorAll('.pc');pc[0].textContent='Compared with this';MN.forEach(([k],n)=>{const A=MO[k].D[q],B=MO[k].C[q].map((c,p)=>c&&d.V[p]?1:0);v[n+1].innerHTML=bodySvg(A,MO[k].C[q],a);pc[n+1].textContent=Math.round(100*(1-pdist(d.D,d.V,A,B)))+'% agrees'});for(const b of $('cmp').querySelectorAll('[data-v]'))b.setAttribute('aria-pressed',b.dataset.v==$('spin').value)}
+$('fits').innerHTML=[['','Your fit'],...MN].map(([k,n])=>`<div><b>${n}</b><svg viewBox="-2.1 -1.85 4.2 3.7" role="img" aria-label="${n}, 3D figure"></svg><span class="pc"></span>${k?`<button class="b" data-k="${k}">Start from this</button>`:''}</div>`).join('');
+fetch('models.json').then(r=>r.json()).then(j=>{MO=j;if(F.length&&$('m').value=='hand')man()}).catch(()=>{$('fits').textContent='The model fits did not load. Reload the page to try again.'});
+function change(fn,keep){const f=structuredClone(fitOf(q));if(!keep)(hist[q]??=[]).push(drafts[q]||null);fn(f);drafts[q]=f}
+function pt(e){const m=$('ed').getScreenCTM().inverse(),o=new DOMPoint(e.clientX,e.clientY).matrixTransform(m);return[o.x,o.y]}
+let drag=null;
+$('ed').onpointerdown=e=>{const c=pt(e),f=fitOf(q),m=$('ed').getScreenCTM().a;let b=null,bd=26/m;f.p.forEach((p,j)=>{const d=Math.hypot(p[0]-c[0],p[1]-c[1]);if(d<bd){bd=d;b=j}});sel=b;if(b!=null){drag={j:b,o:[f.p[b][0]-c[0],f.p[b][1]-c[1]],moved:false,s:c};$('ed').setPointerCapture(e.pointerId)}drawEd()};
+$('ed').onpointermove=e=>{if(!drag)return;const c=pt(e);if(!drag.moved&&Math.hypot(c[0]-drag.s[0],c[1]-drag.s[1])*$('ed').getScreenCTM().a<3)return;const v=$('ed').viewBox.baseVal;change(f=>{f.p[drag.j]=[Math.max(v.x,Math.min(v.x+v.width,c[0]+drag.o[0])),Math.max(v.y,Math.min(v.y+v.height,c[1]+drag.o[1]))];f.v[drag.j]=1},drag.moved);drag.moved=true;drawEd()};
+$('ed').onpointerup=$('ed').onpointercancel=()=>{const m=drag?.moved;drag=null;if(m)draw()};
+$('ed').onkeydown=e=>{const s={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];if(!s||sel==null)return;e.preventDefault();const u=(e.shiftKey?10:2);change(f=>{f.p[sel][0]+=s[0]*u;f.p[sel][1]+=s[1]*u;f.v[sel]=1});draw()};
+$('vis').onclick=()=>{change(f=>{f.v[sel]^=1;for(const p in BN)if(BN[p].includes(sel)&&!f.v[sel]&&TT[p])f.t[p]=null});draw()};
+$('undo').onclick=()=>{const l=hist[q].pop();if(l)drafts[q]=l;else delete drafts[q];draw()};$('orig').onclick=()=>{(hist[q]??=[]).push(drafts[q]||null);drafts[q]=auto(q);draw()};
+const opt=(p,n)=>`<select id="t-${p}" data-p="${p}" aria-label="${n}"><option value="1">Toward you</option><option value="0">Flat</option><option value="-1">Away</option><option value="">Not tagged</option></select>`;
+$('tg').innerHTML=`<span>Torso leans</span>${opt(0,'Torso leans')}<span></span><span></span><b class="R">Their right</b><b class="L">Their left</b>`+[3,5,7,9].map(p=>`<span>${TT[p]}</span>${opt(p,'Right '+TT[p])}${opt(p+1,'Left '+TT[p])}`).join('');
+$('tg').onchange=e=>{const p=+e.target.dataset.p,v=e.target.value;change(f=>{f.t[p]=v===''?null:+v});draw()};
+$('spin').oninput=man;let sp=null;const dn=e=>{const v=e.target.closest('svg');if(!v)return;sp=[e.clientX,+$('spin').value];v.setPointerCapture(e.pointerId)},mv=e=>{if(sp){$('spin').value=Math.round(((sp[1]+(e.clientX-sp[0])*.8+540)%360+360)%360-180);man()}},up=()=>{sp=null};for(const i of['man','fits']){const n=$(i);n.onpointerdown=dn;n.onpointermove=mv;n.onpointerup=n.onpointercancel=up}
+$('cmp').onclick=e=>{const v=e.target.closest('[data-v]'),b=e.target.closest('[data-k]');if(v){$('spin').value=v.dataset.v;man()}if(b&&MO){const M=MO[b.dataset.k],D=M.D[q],C=M.C[q];change(f=>{f.t=TT.map((n,p)=>n&&C[p]?(D[p][2]>.35?1:D[p][2]<-.35?-1:0):null);f.yaw=Math.round(Math.atan2(D[1][0],D[1][2])*180/Math.PI)});draw()}};
+let yk=false;$('yaw').oninput=e=>{const v=+e.target.value;change(f=>{f.yaw=v},yk);yk=true;drawEd()};$('yaw').onchange=()=>{yk=false;draw()};
+$('next').onclick=()=>{for(let n=1;n<=F.length;n++){const i=(q+n)%F.length;if(!saved[i]){q=i;break}}sel=null;draw()};
+$('save').onclick=async()=>{const i=q,f=drafts[i],r1=v=>Math.round(v*10)/10;$('save').disabled=true;$('sv').textContent='Saving…';try{await store.doc('fits/f'+F[i].id).set({fig:F[i].id,x:f.p.map(p=>r1(p[0])),y:f.p.map(p=>r1(p[1])),v:f.v,t:f.t,yaw:f.yaw,at:new Date().toISOString()});if(drafts[i]===f){saved[i]=f;delete drafts[i];hist[i]=[]}draw()}catch(e){drawEd();$('sv').textContent=e?.code=='invalid_argument'?'You don’t have permission to save here.':'That didn’t save. Your changes are still here, so try again.'}};
+async function connect(){try{store=await window.claude?.use?.('db')??null}catch{store=null}canSave=!!store;if(store)store.collection('meta').limit(500).onSnapshot(s=>{const n={};for(const d of s.docs){const o=d.data();if(F.some(x=>x.id===o.fig))n[o.fig]={c:String(o.c??''),a:String(o.a??''),fav:o.fav===true}}mt=n;lists();if(!drag)draw()},()=>{});if(store)store.collection('fits').limit(500).onSnapshot(s=>{const n={};for(const d of s.docs){const o=d.data(),i=F.findIndex(x=>x.id===o.fig),ok=[o.x,o.y,o.v].every(a=>Array.isArray(a)&&a.length==13)&&Array.isArray(o.t)&&o.t.length==11&&[...o.x,...o.y].every(Number.isFinite);if(i<0||!ok)continue;n[i]={p:o.x.map((v,j)=>[v,o.y[j]]),v:o.v.map(v=>v?1:0),t:o.t.map((t,p)=>TT[p]&&[1,0,-1].includes(t)?t:null),yaw:Number.isFinite(o.yaw)?o.yaw:null}}saved=n;if($('m').value=='hand'&&!drag)draw()},()=>{canSave=false;store=null;if($('m').value=='hand')drawEd()});if($('m').value=='hand')drawEd()}
+let r1m=null;function r1med(){const w=W,u=[];W=W0;for(const a of F)for(const b of F)u.push(dist(a,b)[0]);W=w;u.sort((a,b)=>a-b);return u[u.length>>1]||1}
+function draw(){showMeta();const a=F[q],hand=$('m').value=='hand';$('app').classList.toggle('edit',hand);$('hf').hidden=!hand;$('cmp').hidden=!hand;$('q').hidden=hand;$('sk').hidden=false;if(hand)drawEd();$('q').innerHTML=crop(a);$('qn').textContent=`${nice(a.s)}, ${a.f}, ${ST[a.st]}`;
+ const wd=innerWidth<=760?[104,165]:[140,210];
+ const m=$('m').value;$('wd').hidden=m!='r1';const r=(m=='hand'?handRank(q):m=='r1'?F.map((x,i)=>{const d=dist(a,x);return{x,i,d,pct:100*(1-d[0]/(r1m??=r1med()))}}):RK.final[q].map(([i,fl,pc],n)=>({x:F[i],i,d:[n,!!fl],pct:pc}))).filter(o=>o.i!=q&&(!cv||(m=='hand'?o.cov:RK.cov[q][o.i]))&&(!$('s').value||o.x.s==$('s').value)&&(!$('f').value||o.x.f==$('f').value)&&(!$('st').value||o.x.st==$('st').value)&&(!$('cr').value||o.x.cr==$('cr').value)&&(()=>{const n=mOf(o.x);return(!$('ch').value||n.c==$('ch').value)&&(!$('ac').value||n.a==$('ac').value)&&(!fo||n.fav)})()).sort((u,v)=>u.d[0]-v.d[0]).slice(0,18);
+ $('g').innerHTML=r.map((o,n)=>`<button class="card" data-i="${o.i}">${crop(o.x,o.d[1],wd[0]/wd[1])}<div class="cap"><span>${o.x.f}</span><b>${Math.round(Math.max(0,Math.min(100,o.pct)))}%</b></div><div class="sub">${mOf(o.x).fav?'★ ':''}${esc(mOf(o.x).c||nice(o.x.s))}${o.d[1]?', flipped':''}${m=='hand'&&saved[o.i]?', fitted':''}</div></button>`).join('')||'<p>No figures match. Set a filter back to Any, or turn off Same body parts only.</p>'}
+function sliders(){$('ws').innerHTML=Object.keys(W0).map(k=>`<div class="w"><label for="w-${k}">${NM[k]}</label><input type="range" id="w-${k}" data-k="${k}" min="0" max="40" value="${W[k]}"><span>${W[k]}</span></div>`).join('')}
+$('ws').oninput=e=>{W[e.target.dataset.k]=+e.target.value;e.target.nextElementSibling.textContent=e.target.value;draw()};
+$('reset').onclick=()=>{W={...W0};sliders();draw()};for(const i of['m','s','f','st','ch','cr','ac'])$(i).onchange=draw;
+$('g').onclick=e=>{const c=e.target.closest('.card');if(c){q=+c.dataset.i;sel=null;draw();if(innerWidth<=760)$($('m').value=='hand'?'hf':'q').scrollIntoView({block:'start'})}};
+$('sk').onclick=()=>{sk=!sk;$('sk').setAttribute('aria-pressed',sk);draw()};$('mc').onchange=e=>setMeta({c:e.target.value.trim()});$('ma').onchange=e=>setMeta({a:e.target.value.trim()});$('fav').onclick=()=>setMeta({fav:!mOf(F[q]).fav});$('fo').onclick=()=>{fo=!fo;$('fo').setAttribute('aria-pressed',fo);draw()};$('cv').onclick=()=>{cv=!cv;$('cv').setAttribute('aria-pressed',cv);draw()};$('rnd').onclick=()=>{q=Math.floor(Math.random()*F.length);sel=null;draw()};
+$('show').onclick=()=>{const a=F[q],p=P[a.page],[x,y,u,v]=a.b;$('dn').textContent=nice(a.s)+', image '+p.n;$('pg').innerHTML=`<img alt="Full manga page" src="pages/${a.page}.jpg"><i style="left:${x/p.w*100}%;top:${y/p.h*100}%;width:${(u-x)/p.w*100}%;height:${(v-y)/p.h*100}%"></i>`;$('d').showModal()};$('x').onclick=()=>$('d').close();
+fetch('figs.json').then(r=>r.json()).then(j=>{P=j.pages;F=j.figs;RK=j;F.forEach(x=>{x.ft=feat(x.k);x.m=feat(mirror(x.k))});start()}).catch(()=>{$('g').textContent='The figures did not load. Reload the page to try again.'});
+function start(){q=F.findIndex(x=>x.id==364);$('s').innerHTML+=[...new Set(F.map(x=>x.s))].map(s=>`<option value="${s}">${nice(s)}</option>`).join('');$('st').innerHTML+=Object.entries(ST).map(([k,v])=>`<option value="${k}">${v}</option>`).join('');lists();sliders();draw();connect()}
+}</script>

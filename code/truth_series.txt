@@ -1,0 +1,42 @@
+# 40 figures from your two series, read by eye before any model was run on them. Joints are percent of the crop. H RS RE RW LS LE LW RH RK RA LH LK LA (R/L = the character's own)
+# id | facing(0 front,90 faces image-right,180 back) stance arms | joints | depth toward(+)/away(-) | character | action
+H0|0 stand front|50,13 28,24 22,35 48,31 72,24 76,33 62,29 38,57 35,78 35,92 62,57 65,76 62,95|UR=10 FR=40 UL=10 FL=40|Nene Yashiro|hands clasped
+H1|10 u raised|52,28 38,47 52,72 58,46 92,45 - - - - - - - -|FR=30|Nene Yashiro|hand to mouth
+H12|20 floor raised|70,22 38,42 55,50 65,30 88,45 80,52 80,32 - 50,56 38,85 - 72,55 75,88|UR=30 UL=30 FR=10 FL=10 TR=-60:60 TL=-80:60|Nene Yashiro|covering face
+H18|20 sit front|40,18 30,42 10,55 65,70 85,38 - 78,40 - - - - - -|UR=20 FR=20||leaning on table
+H19|110 u down|60,22 45,45 48,68 65,78 60,43 - - 45,85 - - - - -||Nene Yashiro|
+H30|345 stand down|48,12 22,22 15,42 - 85,22 90,38 60,50 30,50 45,75 40,95 75,50 75,75 80,95||Teru Minamoto|standing
+H33|340 sit front|45,25 62,48 - - 88,32 92,68 58,60 - - - - - -|FL=20|Hanako|leaning on table
+H40|0 stand raised|45,38 15,55 5,72 22,78 72,50 85,28 80,8 28,90 - - 62,90 - -||Hanako|raising hand
+H42|10 stand front|22,13 18,28 20,42 38,28 42,27 58,35 42,33 38,58 55,72 58,93 65,58 75,70 92,88|FR=30 FL=30|Nene Yashiro|hands clasped
+H51|0 stand down|50,18 25,33 20,52 - 82,33 92,52 - 32,73 30,95 - 72,73 72,95 -||Hanako|standing
+H58|175 stand front|60,20 85,50 85,70 - 22,48 10,72 - 75,88 - - 20,90 - -||Hanako|standing
+H68|345 stand raised|45,13 32,28 - - 60,28 75,33 92,25 40,60 28,75 14,88 58,60 55,78 50,94|SR=-30|Sousuke Mitsuba|floating
+H73|195 stand down|40,13 65,28 72,42 85,50 35,25 22,42 12,60 58,58 65,78 80,90 42,58 48,76 52,94||Kou Minamoto|standing
+H82|75 sit front|35,15 25,30 22,48 52,52 48,30 - - 20,65 - - - - -|TR=0:20||sitting
+H85|20 run raised|20,20 25,38 18,35 30,22 48,30 50,15 28,8 35,62 45,78 42,95 60,62 75,73 92,88||Nene Yashiro|covering head
+H86|150 run down|68,10 85,28 - - 30,32 15,45 - 70,52 65,72 58,90 35,52 30,68 28,75|SL=50||walking
+H88|10 stand front|50,22 30,38 - - 85,38 85,55 45,55 35,62 - - 70,62 - -|FL=35|Aoi Akane|holding something
+H92|0 stand front|60,17 12,35 8,55 22,58 88,35 92,50 60,62 35,72 45,92 - 75,72 80,92 -|FR=30 FL=35||writing
+H109|0 stand down|55,15 35,32 25,48 28,55 75,30 - - 48,62 35,80 - 72,62 78,82 -||Teru Minamoto|holding sword
+H118|200 run down|55,10 68,25 - - 38,22 30,28 10,32 58,58 - - 42,58 25,75 12,95||Nene Yashiro|running
+N4|335 u down|42,28 28,55 - - 62,55 72,90 - - - - - - -||Chiyo Sakura|shouting
+N6|0 stand down|35,15 12,32 5,55 - 72,32 85,62 92,88 22,72 - - 72,72 - -||Umetarou Nozaki|standing
+N13|230 u down|40,18 78,38 95,65 - 28,38 25,68 8,95 75,85 - - 40,88 - -||Umetarou Nozaki|
+N20|0 stand down|50,18 22,34 14,55 8,76 78,34 85,55 95,72 32,68 - - 70,68 - -|||standing
+N22|20 stand crossed|55,18 15,38 15,60 75,50 88,38 92,55 25,48 30,72 - - 80,72 - -|UR=20 UL=20 FR=20 FL=20||arms crossed
+N33|10 stand down|65,15 15,30 10,55 18,90 90,32 88,60 75,90 38,72 - - 65,72 - -|T=20 FR=15 FL=15|Umetarou Nozaki|leaning
+N42|0 floor raised|45,20 20,18 30,55 35,28 75,18 70,58 58,28 42,65 8,92 - 52,65 92,92 -|T=30 TR=30 TL=30 FR=10 FL=10|Umetarou Nozaki|holding head
+N45|200 stand front|42,12 85,28 92,50 - 25,30 12,55 5,52 80,80 - - 35,80 - -||Umetarou Nozaki|standing
+N46|350 stand crossed|50,14 18,32 8,60 62,50 92,32 85,58 15,50 25,80 - - 60,80 - -|UR=20 UL=20 FR=20 FL=20|Umetarou Nozaki|arms crossed
+N61|10 u down|48,28 28,48 - - 80,45 92,65 65,95 15,92 - - 62,92 - -||Yuzuki Seo|
+N69|310 u down|50,22 52,42 30,65 10,92 85,45 - - 55,95 - - 85,92 - -||Yuzuki Seo|leaning
+N73|0 u raised|40,23 12,50 - - 72,48 88,80 72,52 - - - - - -|FL=30|Umetarou Nozaki|waving
+N81|0 stand down|50,12 15,28 10,42 10,55 88,28 90,42 90,55 30,52 30,72 28,92 70,52 68,72 68,92|||standing
+N85|340 stand down|38,12 25,22 18,38 - 80,22 90,38 65,56 28,52 38,70 42,90 70,52 70,72 62,90|||standing
+N90|345 sit front|55,17 50,38 30,50 10,38 88,38 95,52 88,60 60,78 15,66 32,95 80,78 40,62 48,95|TR=20 TL=20|Chiyo Sakura|sitting
+N93|180 u raised|42,20 78,35 92,30 72,12 15,45 8,78 - 70,92 - - 25,92 - -|FR=-20|Umetarou Nozaki|reaching up
+N98|150 u front|52,20 60,50 60,90 90,72 8,45 - - - - - - - -||Umetarou Nozaki|reading
+N100|80 sit front|55,18 35,35 42,60 92,55 55,32 - - 30,82 90,82 - - - -|||sitting
+N105|10 floor down|48,15 25,33 8,50 42,65 75,33 80,55 90,78 42,80 - - 62,78 95,82 45,97|TL=20||sitting cross-legged
+N117|10 u raised|42,28 18,45 - - 75,42 78,60 35,72 - - - - - -|FL=30||gesturing
