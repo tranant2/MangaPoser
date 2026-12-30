@@ -4,14 +4,16 @@ Your sign-ins stay with their own programs (~/.modal.toml, ~/.runpod/config.toml
 import gzip,base64,shutil; from core import *; import cast; from machine import worked,finish,card,cardid
 EXTRA=4*.0000131+24*.00000222; PRICE={('Modal','L40S'):(.000553+EXTRA,48),('Modal','A10'):(.000275+EXTRA,24)}; CARD=('Modal','L40S'); SECOND=PRICE[CARD][0]; ENV='manga-gpu'      # dollars a second with 4 cores and 24 GB, and the card's own memory. Another provider or card: add a line
 RP={'L40S':(1.89,48),'RTX 6000 Ada':(1.89,48),'L40':(1.89,48),'RTX 5090':(1.89,32),'RTX 4090':(1.34,24),'L4':(.75,24),'RTX A4500':(.58,20)}; PRICE.update({('Runpod',k):(h/3600,g) for k,(h,g) in RP.items()})      # dollars an hour, December 2026, processor and memory included
-TESTED={('Modal','L40S'):.6,('Runpod','RTX A4500'):1.6,('Runpod','RTX 4090'):.67}      # seconds a page. Runpod's: 2.66 and 1.11 times an L40S on the same pages (code/runpod_bench.py). Only these cards can be chosen: the others cost more for the same results
+TESTED={('Modal','L40S'):.6,('Runpod','RTX A4500'):1.6,('Runpod','RTX 4090'):.67}      # seconds a page. Runpod's: 2.66 and 1.11 times an L40S on the same pages (code/runpod_bench.py). These are offered first
+MORE={('Runpod','L4'):1.36,('Runpod','L40S'):.6,('Runpod','RTX 5090'):2.16}; ALL={**TESTED,**MORE}      # tested too, but slower or more expensive for the same results. Offered under More cards and models
+RANK=dict(dwpose=0,sdpose=1,sdpose_l=2); PLAN=30      # joint models, the more exact one higher. PLAN: dollars of use a month in Modal's free plan, December 2026
 BEGIN={'Modal':(60,35),'Runpod':(100,70)}      # seconds before the first page: what you wait, and what you pay
 def choice():
     """the provider and card you chose for cloud scans"""
-    try: j=json.load(open(DIR+'/choice.json')); k=(j['provider'],j['card']); return k if k in TESTED else CARD
+    try: j=json.load(open(DIR+'/choice.json')); k=(j['provider'],j['card']); return k if k in ALL else CARD
     except Exception: return CARD
 def choose(p,c):
-    if (p,c) not in TESTED: return False
+    if (p,c) not in ALL: return False
     os.makedirs(DIR,exist_ok=True); open(DIR+'/choice.json','w').write(json.dumps(dict(provider=p,card=c))); return True
 def second(): return PRICE[choice()][0]
 def same(m,k=None):
@@ -21,6 +23,7 @@ class Left(Exception): """storage at Runpod that still costs money has to go fir
 def ran(o):
     """what a result cost and which card made it: for worked(). A result file may name its provider and card, and the seconds of each step"""
     k=(o.get('provider') or CARD[0],o.get('card') or CARD[1]); p,g=PRICE.get(k,(SECOND,None)); s=o.get('seconds') or 0; T={x:float(v) for x,v in (o.get('steps') or {}).items() if x in('find','joints','who','body')}; return dict(sec=s,cost=s*p,by=card(*k,g,p*3600),new=True,**T)
+JRANK="case when r.model like 'cloud%SDPose 768' then 2 when r.model like 'cloud%SDPose%' then 1 else 0 end"      # which joint model read a page, as in RANK
 DIR=CACHE+'/cloud'; ST=dict(run=None,step='',n=0,total=0,spent=0.,cap=0.,error=None,log=[],done=False,found=0); CK=dict(at=0,ok=None,busy=False); L_=threading.Lock()
 def cmd():
     for u in(shutil.which('uv'),os.path.expanduser('~/.local/bin/uv'),'/opt/homebrew/bin/uv','/usr/local/bin/uv'):
@@ -40,6 +43,34 @@ def runpod(force=False):
         except Exception as e: RK['ok']=False if type(e).__name__=='AuthError' else RK['ok']; RK['why']='login' if type(e).__name__=='AuthError' else 'away'
         finally: RK['at']=time.time(); RK['busy']=False
     threading.Thread(target=go,daemon=True).start()
+AC=dict(at=0,busy=False,modal=None,runpod=None)
+def accounts():
+    """money left, use and storage at Modal and Runpod. Asked in the background while somebody looks: once a minute, more often during a cloud scan. What can't be reached keeps its last answer"""
+    r=ST['run']; on=bool(r and r.poll() is None)
+    if not AC['busy'] and time.time()-AC['at']>(20 if on else 60):
+        AC['busy']=True
+        def modal():
+            if not cmd() or not os.path.exists(os.path.expanduser('~/.modal.toml')): return
+            r=subprocess.run(cmd()[:-1]+['python',ROOT+'/code/cloud_status.py'],capture_output=True,text=True,timeout=120,cwd=ROOT,env=dict(os.environ,MODAL_ENVIRONMENT=ENV)); l=next((l for l in r.stdout.splitlines() if l.startswith('@{')),None)
+            if not l: return
+            o={**(AC['modal'] or {}),**{k:v for k,v in json.loads(l[1:]).items() if v is not None}}; m=o.get('money')
+            if m: o.update(plan=PLAN,left=max(0,round(PLAN-m['credit'],2)) if m['pay']<=0 else 0)
+            AC['modal']=dict(o,at=time.time())
+        def runpod_():
+            P=side(); o=dict(AC['runpod'] or {})
+            if not P.keys()[0]: AC['runpod']=None; return
+            def health(): w=P.ask('GET',f'{P.RUN}/{P.endpoint()}/health'); j=w['jobs']; w=w['workers']; return dict(workers=w.get('running',0)+w.get('initializing',0)+w.get('idle',0),waiting=j.get('inQueue',0),jobs=j.get('inProgress',0))
+            for k,f in dict(left=lambda:P.ask('GET',P.API+'/billing/balance')['balanceAmount'],hour=lambda:P.ask('GET',P.API+'/account/limits')['spendRate']['current'],used=lambda:P.ask('GET',P.API+'/billing?lastN=1&bucketSize=month')['metadata']['totals']['totalAmount'],storage=lambda:[dict(name=v['name'],gb=v['size'],mine=v['name'].startswith('manga-')) for v in P.ask('GET',P.API+'/network-volumes?limit=100')['networkVolumes']],health=health).items():
+                try: o[k]=f()
+                except Exception as e: print('runpod status',k,type(e).__name__,flush=True)
+            AC['runpod']=dict(o,at=time.time()) if o else None
+        def safe(f):
+            try: f()
+            except Exception as e: print('account status',type(e).__name__,flush=True)
+        def go():
+            T=[threading.Thread(target=safe,args=(f,),daemon=True) for f in(modal,runpod_)]; [t.start() for t in T]; [t.join() for t in T]; AC['at']=time.time(); AC['busy']=False
+        threading.Thread(target=go,daemon=True).start()
+    now=time.time(); return dict(busy=AC['busy'],modal=AC['modal'] and dict(AC['modal'],ago=round(now-AC['modal']['at'])),runpod=AC['runpod'] and dict(AC['runpod'],ago=round(now-AC['runpod']['at'])),cards=RK['cards'])
 def rcmd(*a): return cmd()[:-3]+['--with','boto3','python',ROOT+'/code/runpod_scan.py',*a]
 def left():
     """is there Runpod storage from a scan that is over?"""
@@ -108,11 +139,14 @@ def came(f,poses):
     A=arrived(); t=f.split('/')[1]; A['n']+=1; A['poses']+=poses; t in A['series'] or A['series'].append(t); open(DIR+'/arrived.json.part','w').write(json.dumps(A)); os.replace(DIR+'/arrived.json.part',DIR+'/arrived.json')
 def isread(f):
     c=main(); r=c.execute("select 1 from volume v join page p on p.volume_id=v.id join page_read r on r.page_id=p.id where v.file=? and r.model not like 'copy%' limit 1",(f,)).fetchone(); c.close(); return bool(r)
+def improves(f,o):
+    """is this result better than what the library has: more exact joints, or 3D bodies where there are none?"""
+    c=main(); j,d=c.execute(f"select min({JRANK}),exists(select 1 from pose q join figure g on g.id=q.figure_id join page h on h.id=g.page_id where h.volume_id=v.id and q.source='sam3d_body') from volume v join page p on p.volume_id=v.id join page_read r on r.page_id=p.id where v.file=? and r.model not like 'copy%'",(f,)).fetchone(); c.close(); r=RANK.get(o.get('joints') or 'sdpose',1); return r>=(j or 0) and (r>(j or 0) or o.get('bodies') is not False and not d)
 def skip(p): I=added(); I[os.path.basename(p)]=os.path.getmtime(p); open(DIR+'/added.json','w').write(json.dumps(I))
 def take(f,done):
-    """one result that came in. A chapter that was read here before keeps what it has"""
-    p=f'{DIR}/{key(f)}.json.gz'; had=isread(f)
-    if had and not json.load(gzip.open(p,'rt')).get('refit'): return skip(p)
+    """one result that came in. A chapter that was read here before keeps what it has, unless the new result is better"""
+    p=f'{DIR}/{key(f)}.json.gz'; had=isread(f); o=json.load(gzip.open(p,'rt')) if had else {}
+    if had and not o.get('refit') and not improves(f,o): return skip(p)
     n=put(p); had or (done(f),came(f,n[1]))
 def shas(f,all=False):
     """the fingerprint of the first page, or of every page. The first one is remembered"""
@@ -296,7 +330,7 @@ def put(path):
                     if z: c.execute('insert into pose(figure_id,source,joints,joint_conf) values(?,?,?,?)',(fid,s,pack(z),store.pack_conf([x[2] for x in z])))
                 if q.get('d'): D=q['d']; c.execute('insert into pose(figure_id,source,joints,facing,parts3d) values(?,?,?,?,?)',(fid,'sam3d_body',pack(q['k']),int(round(np.degrees(np.arctan2(D[1][0],D[1][2]))))%360,store.pack_parts(D))); np_+=1
                 if q.get('v'): W.append((fid,sid,None,store.pack_vec(base64.b64decode(q['v']))))
-            c.execute('insert or replace into page_read(page_id,model) values(?,?)',(pid,'cloud 2026-12, '+('DWPose' if o.get('joints')=='dwpose' else 'SDPose')))
+            c.execute('insert or replace into page_read(page_id,model) values(?,?)',(pid,'cloud 2026-12, '+dict(dwpose='DWPose',sdpose_l='SDPose 768').get(o.get('joints'),'SDPose')))
         if half: c.execute(f"delete from pose where source='sam3d_body' and figure_id in({F} and f.pose_chance is null)",(vid,))      # a body of a figure that was not found again
         c.execute('commit')
     except Exception:

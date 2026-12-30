@@ -30,12 +30,13 @@ The chosen picture stands in the middle and the closest poses lie around it, fur
 - **Just trying** (first in the Library): a mix of pages from every series, other drawing styles and hard poses, sorted by how well the scan went. Cleared when the app closes. Add your own pictures to `sources/styles/`.
 - **Light or Dark** (left side): follows your computer until you choose.
 - **Side tabs** on the right hold the options and how a figure was scanned.
-- **Library**: one cover per series. Inside: its main characters and chapters. Ring: dashed = not scanned, filling = in progress, tick = scanned. Select a dashed ring to scan that chapter, or *Select chapters* to scan some of them, here or in the cloud (Shift-click takes everything in between).
+- **Library**: one cover per series. Inside: its main characters and chapters. Ring: dashed = not scanned, filling = in progress, tick = scanned. Select a dashed ring to scan that chapter, or *Select chapters* to scan some of them, here or in the cloud (Shift-click takes everything in between). At the top: search, sorting, and filters (not scanned, partly scanned, 3D missing, scanned, better joints possible, in line, poses not used).
+- **Series you don't want poses from**: select the eye on a cover in the Library. The series stays there and can still be scanned, but its poses don't show up on the wall, in searches, common poses or Check. Select the eye again to bring them back. A filter plus *Don't use poses of these* does it for many at once.
 - **Main characters**: only their poses are kept. The app picks whoever is in at least 3% of a series' poses (nobody is left out until there are 40). Select a face to turn someone on or off; nothing needs scanning again.
 - **Add**: *Just try it* (cleared when the app closes), or *Add to library*, with or without scanning. Each file becomes `library/<series>/Ch. N.cbz` and is checked for copies. Originals are only read.
 - **Check**: *Body fit*: select the parts that are off, once for a little, twice for wrong. *Closer pose*: pick which of two poses is closer. Answers are kept in `app.db`.
-- **Models**: which computer or card scanned what, how fast and at what cost; *Test this computer*; what each model does, its accuracy, memory and speed.
-- **Steps and models** (in Scanning, and in Import): what a scan does. On this Mac: figures and joints (Manga109 YOLO, DWPose, and a second finder for covers), characters (CCIP) and 3D bodies (SAM 3D Body); each can be left out and done later. With figures turned off, *Scan again* only renews the 3D bodies. In the cloud: which model reads the joints, and where the 3D bodies are fitted.
+- **Models**: which computer or card scanned what, how fast and at what cost; *Test this computer*; your cloud accounts (money left, use this month, storage, what is running, free cards; renewed about once a minute, `code/cloud_status.py`); what each model does, its accuracy, memory and speed.
+- **Steps and models** (in Scanning, and in Import): what a scan does. On this Mac: figures and joints (Manga109 YOLO, DWPose, and a second finder for covers), characters (CCIP) and 3D bodies (SAM 3D Body); each can be left out and done later. In the cloud: which model reads the joints, and where the 3D bodies are fitted.
 - **The circle** is the chapter being scanned: blue for figures and joints, orange for characters, purple for 3D bodies. Each arc is as long as that step usually takes.
 - **Queue** (in Scanning): what comes next, by series. Select a series to see its chapters. The arrow scans it next, × takes it out.
 - **Scanning** (side tab, or the ring at the bottom left): what the scan does now, what is next in line, Pause, speed and time of day. What you choose to scan goes to the front of the line. If a paused line still holds other chapters, the app asks before it starts those too.
@@ -62,7 +63,13 @@ Saving hand fits, names, actions and favorites only works on the claude.ai versi
 ## Import
 One page for everything that goes in. Choose a folder (one chapter, one series or a whole collection) and `app/collect.py` finds every series and chapter, leaves out what is already in the library and other versions of the same chapter, and shows a plan before adding anything. Clean .cbz files are cloned, so they take almost no extra space. If names look wrong, copy a short question for any AI and paste its answer back.
 
-Then pick where to find the poses: this Mac (free) or a rented graphics card at Modal or Runpod (`app/cloud.py` follows it; `code/scan_core.py` does the work at both, started by `code/cloud_scan.py` or `code/runpod_scan.py`). The page shows time and cost first, stops at your dollar limit, and asks before anything is scanned twice. The table `work` in app.db notes which machine scanned each chapter, how long each step took, and its pages, figures and poses; the table `machine` describes the machines. 
+Then pick where to find the poses: this Mac (free) or a rented graphics card at Modal or Runpod (`app/cloud.py` follows it; `code/scan_core.py` does the work at both, started by `code/cloud_scan.py` or `code/runpod_scan.py`). The page shows time and cost first, stops at your dollar limit, and asks before anything is scanned twice. 
+
+**Improving finished chapters:** a chapter can be scanned again as long as something can get better: more exact joints (DWPose, then SDPose, then SDPose with larger pictures) or 3D bodies that are missing. A less exact model never replaces a better one, and this Mac never replaces what the cloud did. Series with nothing new take their finished chapters by themselves; for the others tick *Also improve chapters already scanned*. The app says what it costs before it starts. `code/test_choices.py` tests these rules.
+
+**Cards and models:** each one shows time and price for what you selected. *Advanced* has more of them, which can cost more for practically the same results.
+
+The table `work` in app.db notes which machine scanned each chapter, how long each step took, and its pages, figures and poses; the table `machine` describes the machines. 
 
 **3D bodies on this Mac:** a cloud scan can read only the joints. That is about 20% cheaper (worked out, not measured), and this Mac then fits the 3D bodies, by its scan settings (about 1.2 seconds each on an M4). A pose can be found once its body is done. If the chapter had bodies already, they stay until then.
 
@@ -121,7 +128,7 @@ Cloud results travel between your computers through your own Modal storage (`cod
 
 - Results of Runpod scans are copied there too, by the computer that started the scan. Modal's are there already. Scans made on a Mac are not shared yet.
 - The manga itself doesn't travel. A result waits until the chapter is imported. File names may differ: the pages have to be the very same pictures.
-- A chapter that was read on a computer before keeps the results it has there. Names, favorites and corrections stay on each computer.
+- A chapter that was read on a computer before keeps the results it has there, unless the new ones are better (more exact joints, or 3D bodies that were missing). Names, favorites and corrections stay on each computer.
 - Don't scan the same chapter from two computers at once: you would pay twice.
 
 `code/test_share.py` tries all this with two pretend computers, free.

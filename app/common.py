@@ -27,7 +27,7 @@ def poses():
     with IX.L:
         A={k:IX.A[k][:IX.n] for k in('on','agree','shows','arms','stance','id')} if IX.n else None
         if A is None: return 0,None
-        ok=A['on']&(A['agree']>=30); n=int(ok.sum()); J=np.flatnonzero(ok&(A['shows']>0)&(A['arms']<3))
+        ok=A['on']&~IX.hidden(IX.n)&(A['agree']>=30); n=int(ok.sum()); J=np.flatnonzero(ok&(A['shows']>0)&(A['arms']<3))
         if not len(J): return n,None
         X,D=IX.pose(J); return n,dict(D=D.astype(np.float32),V=part_vis(~np.isnan(X[...,0]))>0,legs=A['stance'][J]>0,fit=A['agree'][J].astype(np.float32),id=A['id'][J].copy())
 def grow(D,V,fit):
@@ -63,10 +63,10 @@ def find():
         for k,i,l in G:
             q=IX.pos.get(i)
             if q is not None: out.append(dict({x:IX.meta[q][x] for x in('id','stance','arms','face','shows','ar')},n=k,pct=round(100*k/max(1,n),1),d=[[round(float(v),2) for v in p] if l or j<7 else [0,0,0] for j,p in enumerate(IX.D[q])]))
-    return dict(ver=VER,db=MAIN,n=n,sec=round(time.time()-t,1),groups=out)
+    return dict(ver=VER,db=MAIN,hid=sorted(IX.hid),n=n,sec=round(time.time()-t,1),groups=out)
 def fresh(g):
     """good enough: from this database, and the number of poses has not changed much since"""
-    n=len(IX.ids); return bool(g) and g.get('ver')==VER and g.get('db')==MAIN and abs(n-g['had'])<=max(15,.1*g['had']) and all(x['id'] in IX.pos for x in g['groups'])
+    n=len(IX.ids); return bool(g) and g.get('ver')==VER and g.get('db')==MAIN and g.get('hid',[])==sorted(IX.hid) and abs(n-g['had'])<=max(15,.1*g['had']) and all(x['id'] in IX.pos for x in g['groups'])
 def work():
     try:
         IX.refresh()      # waits while the index is being loaded
@@ -82,5 +82,5 @@ def common():
     g=S_['got']; ready=IX.ready
     with L_:
         if not S_['run'] and not fresh(g) and time.time()-(S_['why'] or 0)>60: S_['run']=threading.Thread(target=work,daemon=True); S_['run'].start()
-    out=[x for x in g['groups'] if not ready or x['id'] in IX.pos] if g and g.get('ver')==VER and g.get('db')==MAIN else []
+    out=[x for x in g['groups'] if not ready or x['id'] in IX.pos and IX.vol.get(int(IX.A['vid'][IX.pos[x['id']]]),(0,))[0] not in IX.hid] if g and g.get('ver')==VER and g.get('db')==MAIN else []
     return dict(total=g['n'] if out else 0,items=out,busy=bool(S_['run']))

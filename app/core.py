@@ -42,6 +42,7 @@ def setup():
         if not have('page_read'): c.execute('create table page_read(page_id integer primary key references page(id),model text,at text default current_timestamp)')
         store.ready_main(c)
     with app() as c:
+        c.execute('create table if not exists noposes(series_id integer primary key)')      # series you don't want poses from
         if 'pace' not in [r[1] for r in c.execute('pragma table_info(work)')]: c.execute('alter table work add column pace text')
 def other_reader():
     """is read_library.py running in Terminal? (not one started by this app)"""
@@ -87,9 +88,9 @@ EXACT=2500; FAR=5000      # the closest get the finer second comparison; how man
 class Keep:
     """which figures may show up. mask() answers for all at once, a call answers for one"""
     def __init__(s,face=None,stance=None,shows=None,arms=None,sid=None,chr=None,fav=None,weak=None,full=None,**_): s.k={k:v for k,v in(('face',face),('stance',stance),('shows',shows),('arms',arms)) if v}; s.sid,s.chr,s.fav,s.weak,s.full=sid,chr,fav,weak,full
-    def __call__(s,m): return bool((s.weak or m['agree']>=30) and all(m[k]==v for k,v in s.k.items()) and(not s.sid or str(m['sid'])==s.sid) and(not s.chr or m['chr']==s.chr) and(not s.fav or m['fav']) and(not s.full or m['shows']!='bust'))
+    def __call__(s,m): return bool(m['sid'] not in IX.hid and (s.weak or m['agree']>=30) and all(m[k]==v for k,v in s.k.items()) and(not s.sid or str(m['sid'])==s.sid) and(not s.chr or m['chr']==s.chr) and(not s.fav or m['fav']) and(not s.full or m['shows']!='bust'))
     def mask(s,ix,A,n):
-        import numpy as np; o=A['on'][:n].copy()
+        import numpy as np; o=A['on'][:n]&~ix.hidden(n)
         if not s.weak: o&=A['agree'][:n]>=30
         for k,v in s.k.items(): L=dict(face=FACES,stance=STANCES,shows=SHOWS,arms=ARMS)[k]; o&=A[k][:n]==(L.index(v) if v in L else -1)
         if s.sid: o&=np.isin(A['vid'][:n],[v for v,r in ix.vol.items() if str(r[0])==s.sid])
@@ -141,7 +142,7 @@ def spread_out(f,n,size=16384):
 class Index:
     """every figure with a finished reading, held in memory in plain columns. It is filled in the background when the app starts. After that the databases
     keep a list of figures that changed (table news), and only those are read again. A figure keeps its position for as long as the app runs"""
-    def __init__(s): s.L=threading.Lock(); s.n=0; s.live=0; s.A={}; s.last=0; s.ver=0; s.liked=0; s.ready=False; s.dbs=None; s.where=None; s.vol={}; s.title={}; s.char={}; s.who={}; s.V=s.Vs=None; s.meta=Rows(s); s.filling=None; s.kept=None; one=lambda k:lambda i:s.pose([i])[k][0] if not hasattr(i,'__len__') else s.pose(i)[k]; s.X,s.D=Old(lambda:s.n,one(0)),Old(lambda:s.n,one(1)); s.ids=Old(lambda:s.live,lambda i:s.A['id'][i].tolist(),None,lambda:s.A['id'][:s.n].tolist() if s.n else []); s.pos=Old(lambda:s.live,lambda f:int(s.spot([f])[0]),s.find)
+    def __init__(s): s.L=threading.Lock(); s.n=0; s.live=0; s.A={}; s.last=0; s.ver=0; s.liked=0; s.ready=False; s.dbs=None; s.where=None; s.vol={}; s.hid=set(); s.title={}; s.char={}; s.who={}; s.V=s.Vs=None; s.meta=Rows(s); s.filling=None; s.kept=None; one=lambda k:lambda i:s.pose([i])[k][0] if not hasattr(i,'__len__') else s.pose(i)[k]; s.X,s.D=Old(lambda:s.n,one(0)),Old(lambda:s.n,one(1)); s.ids=Old(lambda:s.live,lambda i:s.A['id'][i].tolist(),None,lambda:s.A['id'][:s.n].tolist() if s.n else []); s.pos=Old(lambda:s.live,lambda f:int(s.spot([f])[0]),s.find)
     def __len__(s): return s.live
     # ---------- filling
     def room(s,n):
@@ -178,7 +179,11 @@ class Index:
         top=int(N['id'].max())+1
         if s.where is None or top>len(s.where): W=np.full(int(top*1.1)+1000,-1,'i4'); W[:0 if s.where is None else len(s.where)]=s.where if s.where is not None else 0; s.where=W
         s.where[N['id']]=i; s.n+=k; s.ver+=1
+    def hidden(s,n):
+        """which figures belong to a series you left out, in the library"""
+        import numpy as np; return np.isin(s.A['vid'][:n],[v for v,r in s.vol.items() if r[0] in s.hid]) if s.hid else np.zeros(n,bool)
     def names(s,c,a):
+        s.hid={r[0] for r in a.execute('select series_id from noposes')}
         s.title=dict(c.execute('select id,coalesce(title,name) from series').fetchall()); s.vol={r[0]:tuple(r)[1:] for r in c.execute('select id,series_id,chapter,number from volume')}; s.char=dict(c.execute('select id,name from character').fetchall()); s.who=dict(a.execute('select id,name from person where name is not null').fetchall())
     def side(s,a,ids=None): return {r[0]:(r[1],r[2]) for r in a.execute('select figure_id,joints,parts3d from pose3d'+('' if ids is None else f" where figure_id in({','.join(map(str,ids))})"))}
     def eyes(s,R):
@@ -208,7 +213,7 @@ class Index:
         for k,(d,old) in enumerate(zip((c,a),s.seen)):
             R=d.execute('select n,figure_id from news where n>? order by n',(old,)).fetchall(); I|={r[1] for r in R}
             if R: s.seen[k]=R[-1][0]
-        was=(s.title,s.vol,s.char,s.who); s.names(c,a); s.ver+=was!=(s.title,s.vol,s.char,s.who); I=sorted(i for i in I if i)
+        was=(s.title,s.vol,s.char,s.who,s.hid); s.names(c,a); s.ver+=was!=(s.title,s.vol,s.char,s.who,s.hid); I=sorted(i for i in I if i)
         for k in range(0,len(I),500):
             B=I[k:k+500]; q=f"({','.join(map(str,B))})"; N=s.read(c,'f.id in'+q,(),s.side(a,B)); R=a.execute('select figure_id,vec,person from who where figure_id in'+q).fetchall(); W={r[0]:r[2] or 0 for r in R}
             if N: N['person']=[W.get(int(i),0) for i in N['id']]; s.put(N)
@@ -257,7 +262,7 @@ class Index:
         if not n: return np.zeros(0,int)
         if isinstance(keep,Keep): return np.flatnonzero(keep.mask(s,A,n))
         if callable(keep): return np.array([i for i in range(n) if A['on'][i] and keep(s.card(i))],int)
-        if keep is None: return np.flatnonzero(A['on'][:n])
+        if keep is None: return np.flatnonzero(A['on'][:n]&~s.hidden(n))
         J=s.spot(keep); J=J[J>=0]; return np.unique(J[A['on'][J]])
     def odd(s,n=200):
         """cards of weak fits and of rare poses, picked at random"""
@@ -268,7 +273,7 @@ class Index:
         """names of the characters that are in the search"""
         import numpy as np; n=s.n
         if not n: return []
-        on=s.A['on'][:n]; C=s.A['cid'][:n][on]; P=s.A['person'][:n][on & ~np.isin(s.A['cid'][:n],[i for i,t in s.char.items() if t])]; return sorted({s.char[i] for i in np.unique(C).tolist() if s.char.get(i)}|{s.who[i] for i in np.unique(P).tolist() if i in s.who})
+        on=s.A['on'][:n]&~s.hidden(n); C=s.A['cid'][:n][on]; P=s.A['person'][:n][on & ~np.isin(s.A['cid'][:n],[i for i,t in s.char.items() if t])]; return sorted({s.char[i] for i in np.unique(C).tolist() if s.char.get(i)}|{s.who[i] for i in np.unique(P).tolist() if i in s.who})
     def card(s,i):
         A=s.A; g=lambda k:A[k][i].item(); b=A['box'][i].tolist(); z=[(x/10,y/10,c/100) for (x,y),c in zip(A['z'][i].tolist(),A['c'][i].tolist())]; v=s.vol.get(g('vid'),(None,None,None)); n=g('n'); x=lambda q,o,w:round(float((q-o)/max(1,w)),2)
         return dict(id=g('id'),page=g('page'),series=s.title.get(v[0]),sid=v[0],vid=g('vid'),chapter=v[1],vol=v[2],n=None if n<0 else n,chr=s.char.get(g('cid')) or s.who.get(g('person')),fav=g('fav'),ar=round((b[2]-b[0])/max(1,b[3]-b[1]),3),ex=room(b,g('w'),g('h')),j=[[x(q[0],b[0],b[2]-b[0]),x(q[1],b[1],b[3]-b[1]),k] for k,q in enumerate(z) if q[2]>.3 and b[0]<=q[0]<=b[2] and b[1]<=q[1]<=b[3]],agree=g('agree') if g('on') else -1,shows=SHOWS[g('shows')],facing=g('yaw'),face=FACES[g('face')],stance=STANCES[g('stance')],arms=ARMS[g('arms')])
