@@ -9,7 +9,7 @@ ch=lambda i,read=10,p=100,by='cloud',j=1:dict(id=i,pages=10,read=read,p=p,by=by 
 L=[dict(id=1,title='A',chapters=[ch(1),ch(2,j=0),ch(3,by='mac',j=0),ch(4,p=60),ch(5,read=0,p=0),ch(6,j=2),ch(7,j=9),ch(8,read=4,p=9)])]; S.library=lambda:L
 for i in range(1,9): c.execute('insert into volume(id,series_id,file) values(?,1,?)',(i,f'library/A/{i}.cbz'))
 c.execute("insert into series(id,name) values(1,'A')"); c.commit()
-P=dict(cj='sdpose',cb='cloud',find=True,body=True); S.pace=lambda:P; got=lambda pl,again,vids=None:sorted(v for v,_ in S.picked({1},pl,again,vids)); bad=[]
+P=dict(cj='sdpose',cb='cloud',find=True,body=True); S.pace=lambda:P; got=lambda pl,again,vids=None:sorted(v for v,_ in S.picked(set() if vids else {1},pl,again,vids)); bad=[]
 def ok(n,a,b): print('ok ' if a==b else 'BAD',n,a); a==b or bad.append(n)
 ok('cloud, only new',got('cloud',[]),[5,8]); ok('cloud, improve: DWPose, and 3D missing',got('cloud',[1]),[2,3,4,5,8]); P['cj']='sdpose_l'; ok('larger pictures improve SDPose too',got('cloud',[1]),[1,2,3,4,5,8])
 P['cj']='dwpose'; ok('never a less exact model',got('cloud',[1]),[5,8]); P.update(cj='sdpose',cb='off'); ok('no 3D wanted',got('cloud',[1]),[2,3,5,8]); P['cb']='cloud'

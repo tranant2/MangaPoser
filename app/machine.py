@@ -46,7 +46,9 @@ def disk():
 # ---- who scanned what ----
 def tables():
     a=app(); a.execute('create table if not exists machine(id text primary key,place text,info text,test text,at text)'); H=[r[1] for r in a.execute('pragma table_info(work)')]
-    for k in('machine text','pages int','figures int','poses int',*(x+' real' for x in STEPS)):
+    a.execute('create table if not exists spend(provider text,hour text,cost real,primary key(provider,hour))')      # what Modal and Runpod really charged, hour by hour in UTC
+    a.execute('create table if not exists history(id text primary key,machine text,chapter text,joints text,bodies int,pace text,pages int,figures int,poses int,sec real,cost real,t_find real,t_joints real,t_who real,t_body real,at text)')      # every timed scan, also of chapters that were scanned again later, and of your other computers. Never overwritten
+    for k in('machine text','born text','pages int','figures int','poses int',*(x+' real' for x in STEPS)):
         if k.split()[0] not in H: a.execute(f'alter table work add column {k}')
     a.commit(); a.close()
 def keep(i,place,info): a=app(); a.execute("insert into machine(id,place,info,at) values(?,?,?,datetime('now','localtime')) on conflict(id) do update set info=excluded.info,at=excluded.at",(i,place,json.dumps(info))); a.commit(); a.close(); return i
@@ -67,13 +69,30 @@ def finish(V):
     c=main(); a=app(); side={r[0] for r in a.execute('select figure_id from pose3d')}; O=[]
     for v in V:
         n=c.execute('select count(*) from page p join page_read r on r.page_id=p.id where p.volume_id=?',(v,)).fetchone()[0]; F=c.execute("select f.id,exists(select 1 from pose q where q.figure_id=f.id and q.source='sam3d_body') from figure f join page p on p.id=f.page_id where p.volume_id=? and f.pose_chance is not null",(v,)).fetchall(); O.append((n,len(F),sum(bool(d) or i in side for i,d in F),v))
-    a.executemany('update work set pages=?,figures=?,poses=? where volume_id=?',O); a.commit(); a.close(); c.close()
+    a.executemany('update work set pages=?,figures=?,poses=? where volume_id=?',O); a.commit(); a.close(); c.close(); mine(V)
+HC='id machine chapter joints bodies pace pages figures poses sec cost t_find t_joints t_who t_body at'.split()
+def log(R,own=True):
+    """rows for the history. The same scan has the same id on every computer, so it counts once. own=False: from another computer, whose list may have grown"""
+    a=app(); a.executemany(f"insert or {'ignore' if own is None else 'replace'} into history({','.join(HC)}) values({','.join('?'*len(HC))})",[[r.get(k) for k in HC] for r in R]); a.commit(); a.close()
+def chap(f): return hashlib.sha1(f.encode()).hexdigest()[:16]
+def mine(V):
+    """chapters this computer has read, into the history"""
+    a=app(); W=[dict(r) for r in a.execute(f"select * from work where place='mac' and sec>0 and pages>0 and volume_id in({','.join(str(int(v)) for v in V)})")]; a.close(); c=main(); N=dict(c.execute('select id,file from volume').fetchall()); c.close()
+    log([dict(id=hashlib.sha1(f"{w['machine']}|{chap(N[w['volume_id']])}|{w['born'] or ''}".encode()).hexdigest()[:16],machine=w['machine'],chapter=chap(N[w['volume_id']]),joints='dwpose',bodies=int(bool(w['body'])),pace=w['pace'] or 'full',pages=w['pages'],figures=w['figures'],poses=w['poses'],sec=w['sec'],cost=0,at=w['at'],**{'t_'+k:w[k] for k in STEPS}) for w in W if w['volume_id'] in N])
+def past(what='*'): a=app(); R=[dict(r) for r in a.execute(f'select {what} from history')]; a.close(); return R
+def pack(ids):
+    """the history and the machines in it, for your other computers"""
+    a=app(); M=[dict(r) for r in a.execute('select * from machine')]; a.close(); R=past(); U={r['machine'] for r in R if r['machine'] in ids or r['machine']==me()['id']}; return dict(rows=sorted([r for r in R if r['machine'] in U],key=lambda r:r['id']),machines=sorted([m for m in M if m['id'] in U|{me()['id']}],key=lambda m:m['id']))
+def merge(d):
+    """the list of another computer"""
+    i=me()['id']; R=[r for r in d['rows'] if r.get('id') and r.get('pages') and r['machine']!=i]; mac={m['id'] for m in d['machines'] if m['place']=='mac'}; log([r for r in R if r['machine'] in mac],False); log([r for r in R if r['machine'] not in mac],None)
+    a=app(); a.executemany('insert into machine(id,place,info,test,at) values(?,?,?,?,?) on conflict(id) do update set info=excluded.info,test=coalesce(excluded.test,test),at=excluded.at where place=\'mac\'',[(m['id'],m['place'],m['info'],m['test'],m['at']) for m in d['machines'] if m['id']!=i]); a.commit(); a.close()
 def worked(vid,place,sec,cost=0,new=False,by=None,part=False,**T):
     """note where a chapter was scanned and how long it took, in all and for each step. The comparison counts this.
     pace says at which speed. 'part' (some pages were read before) and 'mixed' (two speeds, or two computers) are left out of the averages"""
     by=by or me()['id']; a=app(); r=None if new else a.execute('select place,machine,pages,coalesce(pace,?) pace from work where volume_id=?',('full',vid)).fetchone(); p='part' if part or not new and not r else os.environ.get('MANGA_PACE','full')
     if new: a.execute('delete from work where volume_id=?',(vid,))
-    if not r: a.execute(f"insert into work(volume_id,place,sec,cost,at,pace,machine,{','.join(STEPS)}) values(?,?,?,?,datetime('now','localtime'),?,?,?,?,?,?)",(vid,place,sec,cost,p,by,*(T.get(k) for k in STEPS)))
+    if not r: a.execute(f"insert into work(volume_id,place,sec,cost,at,born,pace,machine,{','.join(STEPS)}) values(?,?,?,?,datetime('now','localtime'),datetime('now','localtime'),?,?,?,?,?,?)",(vid,place,sec,cost,p,by,*(T.get(k) for k in STEPS)))
     elif r['place']==place and (r['pages'] is None or r['machine']==by and r['pace'] in(p,'part','mixed')):      # a few more bodies, fitted later, don't change who did a finished chapter or its time
         a.execute("update work set sec=coalesce(sec,0)+?,cost=coalesce(cost,0)+?,at=datetime('now','localtime'),machine=?,pace=? where volume_id=?",(sec,cost,by,r['pace'] if r['pace'] in('part','mixed') else p if (p,by)==(r['pace'],r['machine'] or by) else 'mixed',vid)); [a.execute(f'update work set {k}=coalesce({k},0)+? where volume_id=?',(T[k],vid)) for k in STEPS if T.get(k)]
     a.commit(); a.close()
@@ -87,16 +106,18 @@ def spread(R):
     if not P: return None
     m=sum(r['sec'] for r in R)/P; return dict(page=m,sd=(sum(r['pages']*(r['sec']/r['pages']-m)**2 for r in R)/P)**.5 if len(R)>2 else None,n=len(R),pages=P)
 def compare():
-    """one row for each machine: what it did, how fast, and at what cost"""
-    a=app(); W=[dict(r) for r in a.execute('select * from work')]; M=[dict(r) for r in a.execute('select * from machine')]; a.close(); out=[]
+    """one row for each machine: what it did, how fast, how much that differs from chapter to chapter, and at what cost. From the history, so also what was scanned again later, and your other computers"""
+    a=app(); M=[dict(r) for r in a.execute('select * from machine')]; a.close(); H=past(); out=[]
     for m in M:
-        R=[w for w in W if w['machine']==m['id'] and w['pages']]; here=m['id']==me()['id']; ok=[w for w in R if w['sec']]; o=dict(id=m['id'],place=m['place'],here=here,info=json.loads(m['info']),test=json.loads(m['test']) if m['test'] else None,chapters=len(R),**{k:sum(w[k] or 0 for w in R) for k in('pages','figures','poses')})
+        R=[h for h in H if h['machine']==m['id']]; here=m['id']==me()['id']; cl=m['place']=='cloud'; o=dict(id=m['id'],place=m['place'],here=here,info=json.loads(m['info']),test=json.loads(m['test']) if m['test'] else None,chapters=len({h['chapter'] for h in R}),scans=len(R),spent=sum(h['cost'] or 0 for h in R),**{k:sum(h[k] or 0 for h in R) for k in('pages','figures','poses')})
         if here: o['info'].update(disk())
-        if m['place']=='cloud': o['full']=spread(ok); o['cost']=100*sum(w['cost'] or 0 for w in ok)/sum(w['pages'] for w in ok) if ok else None
-        else: o.update(full=spread([w for w in ok if (w['pace'] or 'full')=='full']),quiet=spread([w for w in ok if w['pace']=='quiet']),cost=0)
-        T=[w for w in ok if (w['find'] or w['body']) and (m['place']=='cloud' or (w['pace'] or 'full')==('full' if o['full'] else 'quiet'))]; n=sum(w['pages'] for w in T); o['steps']={k:sum(w[k] or 0 for w in T)/n for k in STEPS} if n else None
+        ok=[h for h in R if h['sec'] and h['pace'] not in('part','mixed')]; G={}
+        for h in ok: G.setdefault((h['joints'],h['bodies'],h['pace']),[]).append(h)
+        o['kinds']=sorted([dict(joints=j,bodies=b,pace=p,cost=1000*sum(h['cost'] or 0 for h in L)/sum(h['pages'] for h in L) if cl else 0,**spread(L)) for (j,b,p),L in G.items()],key=lambda x:-x['pages'])
+        top=next((k for k in o['kinds'] if k['bodies'] and k['pace']!='quiet'),o['kinds'][0] if o['kinds'] else None); T=[h for h in ok if top and (h['joints'],h['bodies'],h['pace'])==(top['joints'],top['bodies'],top['pace']) and (h['t_find'] or h['t_body'])]; n=sum(h['pages'] for h in T)
+        o['full']=top if top and top['pace']!='quiet' else None; o['quiet']=next((k for k in o['kinds'] if k['pace']=='quiet'),None); o['cost']=top['cost']/10 if cl and top else None if cl else 0; o['steps']={k:sum(h['t_'+k] or 0 for h in T)/n for k in STEPS} if n else None
         if R or here or o['test']: out.append(o)
-    return sorted(out,key=lambda o:(not o['here'],o['place']=='cloud',-o['chapters']))
+    return sorted(out,key=lambda o:(not o['here'],o['place']=='cloud',-o['pages']))
 # ---- waiting, and staying awake ----
 def testing():
     try: return 'Waiting for the test of this computer' if any(os.path.exists(f) and time.time()-os.path.getmtime(f)<2400 for f in(NOW,CACHE+'/gpu_now.json')) else ''

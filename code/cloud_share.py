@@ -1,9 +1,9 @@
 """Your own Modal storage as a mailbox between your computers: finished results go in, and every computer with the same Modal account takes out what it's missing.
-The app runs this every few minutes. No graphics card is used, and nothing is ever deleted there. By hand:
+The app runs this every few minutes. No graphics card is used, and nothing is ever deleted there. How long scans took travels the same way (/stats), without names of series or chapters. By hand:
     MODAL_ENVIRONMENT=manga-gpu uv run --no-sync --with modal python code/cloud_share.py want.txt      # want.txt: the chapters in this library
 Results that belong to a chapter of want.txt land in cache/cloud. All others land in cache/cloud/shared: the app looks whether a chapter
 with the same pages is here under another name."""
-import os,sys,json,gzip; from concurrent.futures import ThreadPoolExecutor
+import os,sys,json,gzip,hashlib; from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0,os.path.dirname(os.path.abspath(__file__))); import cloud_follow as F
 def fetch(vol,k,p):
     """whole or not at all"""
@@ -11,6 +11,21 @@ def fetch(vol,k,p):
     with open(q,'wb') as o: [o.write(c) for c in vol.read_file('/results/'+k)]
     with gzip.open(q,'rt') as g: f=json.load(g)['file']
     os.replace(q,p); return f
+def timings(vol,D,S,keep,say):
+    T=D+'/stats'; os.makedirs(T,exist_ok=True); mine=os.environ.get('MANGA_ME',''); p=f'{T}/{mine}.json'
+    try: far={os.path.basename(e.path):e.mtime for e in vol.listdir('/stats') if e.path.endswith('.json')}
+    except Exception as e:
+        if not F.missing(e): raise
+        far={}
+    if mine and os.path.exists(p):
+        h=hashlib.sha1(open(p,'rb').read()).hexdigest()
+        if S.get('stats')!=h or mine+'.json' not in far:
+            with vol.batch_upload(force=True) as u: u.put_file(p,f'/stats/{mine}.json')
+            S['stats']=h; keep()
+    for k,m in far.items():
+        q=f'{T}/{k}'
+        if k==mine+'.json' or os.path.exists(q) and S.get('stats/'+k)==m: continue
+        b=b''.join(vol.read_file('/stats/'+k)); json.loads(b); open(q+'.part','wb').write(b); os.replace(q+'.part',q); S['stats/'+k]=m; say(stats=k)
 def share(vol,L,say):
     D=F.DIR; M=D+'/share.json'
     try: S=json.load(open(M))
@@ -35,6 +50,9 @@ def share(vol,L,say):
         with vol.batch_upload(force=True) as u: [u.put_file(p,'/results/'+k) for k,p,_ in up[i:i+50]]
         S.update({k:m for k,_,m in up[i:i+50]}); keep()
     if up: say(sent=len(up))
+    # timings: every computer puts in its own list, and reads those of the others
+    try: timings(vol,D,S,keep,say)
+    except Exception as e: print('share timings',type(e).__name__,e,flush=True)      # results are more important, and go on
     # in: what this computer doesn't have, or what was improved since
     N={F.key(f)+'.json.gz':f for f in L}; sent={k for k,_,_ in up}; W=[]
     for k,e in H.items():

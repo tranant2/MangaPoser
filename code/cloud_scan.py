@@ -4,14 +4,15 @@ It sends the chosen chapters (once), scans them, and saves one small file for ea
 The scan runs on Modal's side (see batch below). If this Mac stops, code/cloud_follow.py reconnects to it.
 --cap is dollars: when the card time used reaches it, no more chapters are started. Finished chapters are never paid for twice."""
 import os,sys,json,modal; sys.path.insert(0,os.path.dirname(os.path.abspath(__file__))); import scan_core as S; from scan_core import key,Body
-VOL='manga-library'; RATE=dict(L40S=.000553,A10=.000275); CARD='L40S'; EXTRA=4*.0000131+24*.00000222
+VOL='manga-library'; RATE=dict(L40S=.000553,A10=.000275,L4=.000206); CARD=os.environ.get('MANGA_CARD') or 'L40S';      # the app may choose another card. Inside the container that name comes with the call
+EXTRA=4*.0000131+24*.00000222
 image=modal.Image.debian_slim(python_version='3.11').pip_install('torch==2.7.1','diffusers==0.35.1','transformers==4.56.2','accelerate==1.10.1','huggingface_hub==0.35.3','numpy<2.3','pillow','opencv-python-headless>=4.10,<5','onnxruntime-gpu==1.22.0','onnx==1.18.0').add_local_python_source('scan_core',copy=True).run_function(S.fetch)
 vol=modal.Volume.from_name(VOL,create_if_missing=True)
 app=modal.App('manga-scan',image=image)
 @app.function(gpu=CARD,cpu=4,memory=24576,volumes={'/v':vol},timeout=86400,max_containers=1,retries=0,scaledown_window=20,restrict_modal_access=True)
-def batch(job,files,cap,redo,sent=0,bodies=True,joints='sdpose'):
+def batch(job,files,cap,redo,sent=0,bodies=True,joints='sdpose',card='L40S'):
     """a whole scan on Modal's side, see run in scan_core.py. If Modal moves it to another machine, it starts again after the last finished chapter"""
-    S.setup(card=CARD,rate=RATE[CARD]+EXTRA,commit=vol.commit); return S.run(job,files,cap,redo,sent,bodies,joints)
+    S.setup(card=card,rate=RATE[card]+EXTRA,small=card!='L40S',commit=vol.commit); return S.run(job,files,cap,redo,sent,bodies,joints)
 @app.function(gpu=CARD,cpu=4,memory=24576,volumes={'/v':vol},timeout=3600,max_containers=1,retries=0,scaledown_window=2,restrict_modal_access=True)
 def bodies(cap):
     """fits the 3D bodies of already scanned chapters again, with the newer camera. Everything else in the results stays as it was. Safe to stop and repeat"""
@@ -67,5 +68,5 @@ def main(only='',chapters:int=0,cap:float=1.,files='',again:bool=False,joints:bo
     left=[x for x in L if x in new or key(x)+'.json.gz' not in there]
     if not left: say(step='done',n=n,spent=0); return
     if os.path.exists(F.STOP): os.remove(F.STOP); say(step='stopped',n=n,left=len(left),spent=0); return
-    say(step='start'); job=dict(id=time.strftime('%Y%m%d-%H%M%S'),files=left,pre=n,total=len(L),cap=cap,got=[],rate=RATE[CARD]+EXTRA,at=time.time()); call=batch.spawn(job['id'],left,cap,left if again else [x for x in left if x in new],time.time(),not joints,model); job['call']=call.object_id; F.save(job)
+    say(step='start'); job=dict(id=time.strftime('%Y%m%d-%H%M%S')+F.SLOT,model=model,files=left,pre=n,total=len(L),cap=cap,got=[],card=CARD,rate=RATE[CARD]+EXTRA,at=time.time()); call=batch.spawn(job['id'],left,cap,left if again else [x for x in left if x in new],time.time(),not joints,model,CARD); job['call']=call.object_id; F.save(job)
     F.follow(vol,call,job,say)

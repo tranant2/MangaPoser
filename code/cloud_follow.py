@@ -5,7 +5,8 @@
 Looking and bringing back uses no graphics card. An empty file cache/cloud/stop makes it stop the scan on Modal."""
 import os,sys,json,time,hashlib,threading
 ROOT=os.path.dirname(os.path.dirname(os.path.abspath(__file__))); DIR=os.environ.get('MANGA_CLOUD_DIR') or ROOT+'/cache/cloud'; VOL='manga-library'
-JOB,STOP=DIR+'/job.json',DIR+'/stop'; key=lambda f:hashlib.sha1(f.encode()).hexdigest()[:16]
+SLOT=os.environ.get('MANGA_SLOT','')      # several scans at once: each has its own job and stop file
+JOB,STOP=f'{DIR}/job{SLOT}.json',f'{DIR}/stop{SLOT}'; key=lambda f:hashlib.sha1(f.encode()).hexdigest()[:16]
 LOCK=threading.Lock()
 def save(j):
     with LOCK:

@@ -30,13 +30,13 @@ The chosen picture stands in the middle and the closest poses lie around it, fur
 - **Just trying** (first in the Library): a mix of pages from every series, other drawing styles and hard poses, sorted by how well the scan went. Cleared when the app closes. Add your own pictures to `sources/styles/`.
 - **Light or Dark** (left side): follows your computer until you choose.
 - **Side tabs** on the right hold the options and how a figure was scanned.
-- **Library**: one cover per series. Inside: its main characters and chapters. Ring: dashed = not scanned, filling = in progress, tick = scanned. Select a dashed ring to scan that chapter, or *Select chapters* to scan some of them, here or in the cloud (Shift-click takes everything in between). At the top: search, sorting, and filters (not scanned, partly scanned, 3D missing, scanned, better joints possible, in line, poses not used).
-- **Series you don't want poses from**: select the eye on a cover in the Library. The series stays there and can still be scanned, but its poses don't show up on the wall, in searches, common poses or Check. Select the eye again to bring them back. A filter plus *Don't use poses of these* does it for many at once.
+- **Library**: one cover per series. Inside: its main characters and chapters. Ring: dashed = not scanned, filling = in progress, tick = scanned. Select a dashed ring to scan that chapter, or *Select chapters* to scan some of them, here or in the cloud (Shift-click takes everything in between). At the top: search, sorting, and filters (not scanned, partly scanned, 3D missing, scanned, better joints possible, in line, poses not used). Filters work together: inside one group (how far it is scanned) any of them will do, and every group has to fit. *Select series* takes several at once (Shift-click takes everything in between), to use or leave out their poses, or to scan them.
+- **Series you don't want poses from**: select the eye on a cover in the Library. The series stays there and can still be scanned, but its poses don't show up on the wall, in searches, common poses or Check. Select the eye again to bring them back. For many at once: *Select series*, then *Don't use their poses*.
 - **Main characters**: only their poses are kept. The app picks whoever is in at least 3% of a series' poses (nobody is left out until there are 40). Select a face to turn someone on or off; nothing needs scanning again.
 - **Add**: *Just try it* (cleared when the app closes), or *Add to library*, with or without scanning. Each file becomes `library/<series>/Ch. N.cbz` and is checked for copies. Originals are only read.
 - **Check**: *Body fit*: select the parts that are off, once for a little, twice for wrong. *Closer pose*: pick which of two poses is closer. Answers are kept in `app.db`.
-- **Models**: which computer or card scanned what, how fast and at what cost; *Test this computer*; your cloud accounts (money left, use this month, storage, what is running, free cards; renewed about once a minute, `code/cloud_status.py`); what each model does, its accuracy, memory and speed.
-- **Steps and models** (in Scanning, and in Import): what a scan does. On this Mac: figures and joints (Manga109 YOLO, DWPose, and a second finder for covers), characters (CCIP) and 3D bodies (SAM 3D Body); each can be left out and done later. In the cloud: which model reads the joints, and where the 3D bodies are fitted.
+- **Stats**: your cloud accounts and a plot of the money used, by hour, day, week or month (with a table, and a CSV file); which computer or card scanned what, how fast and at what cost; *Test this computer*; what each model does, its accuracy, memory and speed.
+- **Steps and models** (in Import): what a scan does. On this Mac: figures and joints (Manga109 YOLO, DWPose, and a second finder for covers), characters (CCIP) and 3D bodies (SAM 3D Body); each can be left out and done later. In the cloud: which model reads the joints, and where the 3D bodies are fitted.
 - **The circle** is the chapter being scanned: blue for figures and joints, orange for characters, purple for 3D bodies. Each arc is as long as that step usually takes.
 - **Queue** (in Scanning): what comes next, by series. Select a series to see its chapters. The arrow scans it next, × takes it out.
 - **Scanning** (side tab, or the ring at the bottom left): what the scan does now, what is next in line, Pause, speed and time of day. What you choose to scan goes to the front of the line. If a paused line still holds other chapters, the app asks before it starts those too.
@@ -67,6 +67,12 @@ Then pick where to find the poses: this Mac (free) or a rented graphics card at 
 
 **Improving finished chapters:** a chapter can be scanned again as long as something can get better: more exact joints (DWPose, then SDPose, then SDPose with larger pictures) or 3D bodies that are missing. A less exact model never replaces a better one, and this Mac never replaces what the cloud did. Series with nothing new take their finished chapters by themselves; for the others tick *Also improve chapters already scanned*. The app says what it costs before it starts. `code/test_choices.py` tests these rules.
 
+**Which chapters:** *Chapters* next to a series opens its list, to scan only some of them. The filters are the same as in the Library.
+
+**Duplicates:** before a scan starts, the app looks for chapters that would be scanned twice: the same pages under another name (at least 8 of 10), or two files of the same chapter in one series, like "Ch. 5" and "Vol. 1 Ch. 5". It says which, and offers to skip them. A chapter that is in a cloud scan can't be put into a second one.
+
+**Several scans at once:** each cloud scan has its own card, model and limit, so you can start another one while the first runs: up to 5 at Modal and 1 at Runpod, next to this Mac. Modal's free plan has 10 cards (December 2026), but its storage should not have more than five machines writing to it. Runpod has one endpoint with one card and one storage. All scans at Modal share the same chapters, models and results there; each chapter has one result file. Several at once are faster, not cheaper: every start costs a few cents. `code/test_many.py` tries this with pretend scans, free.
+
 **Cards and models:** each one shows time and price for what you selected. *Advanced* has more of them, which can cost more for practically the same results.
 
 The table `work` in app.db notes which machine scanned each chapter, how long each step took, and its pages, figures and poses; the table `machine` describes the machines. 
@@ -84,15 +90,17 @@ By hand, from this folder: `MODAL_ENVIRONMENT=manga-gpu uv run --no-sync --with 
 
 Scanning on this Mac waits when less than 4 GB of disk is free or macOS reports that memory is very short.
 
-Send library to the cloud (`code/cloud_send.py`) only uploads, a few chapters at a time, and carries on where it stopped. Estimates learn from every finished chapter: a mean and a standard deviation for each place and speed, and a series with scans of its own gets its own number.
+Send library to the cloud (`code/cloud_send.py`) only uploads, a few chapters at a time, and carries on where it stopped. Estimates learn from every finished chapter: a mean and a standard deviation (the ±) for each card and joint model, and a series with scans of its own gets its own number. Where nothing was timed yet, they are worked out from tests, and the page says so. Every timed scan stays in the table `history` of `app.db`, also when the chapter is scanned again.
+
+The money plot shows what Modal and Runpod really charged, hour by hour, from their own bills. The app asks about every ten minutes while you look, and keeps it in the table `spend`, because Modal only looks a month back. Open the app at least once a month, or Modal's part has a gap.
 
 ### Speed and time of day
-Open the Scanning tab at the side. Speed is Full or Quiet; when is any time, while you're away (after 5 minutes without mouse or keyboard) or night (23:00 to 7:00). Changes work in the middle of a scan: it finishes the page or pose it is on, saves it, then goes on the new way. Pause keeps the line; Continue picks it up. Quiet asks macOS to run it on the efficiency cores and rests between poses. It waits while a MacBook runs on battery or is too hot.
+The Scanning tab at the side shows only what is being scanned, here and in the cloud, and what waits. While this Mac scans, speed and time can be changed there; before that, in Import under *Steps, models and speed*. Speed is Full or Quiet; when is any time, while you're away (after 5 minutes without mouse or keyboard) or night (23:00 to 7:00). Changes work in the middle of a scan: it finishes the page or pose it is on, saves it, then goes on the new way. Pause keeps the line; Continue picks it up. Quiet asks macOS to run it on the efficiency cores and rests between poses. It waits while a MacBook runs on battery or is too hot.
 
 The Mac is kept awake (`caffeinate -i`) while it scans, at every speed, and while it waits for the night or for you to leave, as long as it has power. It may sleep when paused. A closed lid on battery always puts a MacBook to sleep; the scan goes on when you open it.
 
 ### Test this computer
-In Models. It times ten pages, spread over your library, step by step, and says how long the rest would take here and in the cloud. It writes nothing into your library. If there are many 3D bodies it times up to 12 of them and works out the rest. It needs 6 GB of free disk and 4.5 GB of free memory, and doesn't run next to a scan.
+In Stats. It times ten pages, spread over your library, step by step, and says how long the rest would take here and in the cloud. It writes nothing into your library. If there are many 3D bodies it times up to 12 of them and works out the rest. It needs 6 GB of free disk and 4.5 GB of free memory, and doesn't run next to a scan.
 
 It also tests whether the graphics chip helps (`app/gpu.py`), model by model, and `cache/gpu.json` keeps the answer for this computer. It stops a model that takes more than 40% of the memory, and only tries the 3D model on Macs with 32 GB or more: on a 16 GB Mac it took 15 GB, and macOS restarted.
 
@@ -100,7 +108,7 @@ It also tests whether the graphics chip helps (`app/gpu.py`), model by model, an
 1. On the old Mac: start this version of the app once, so its scans are noted under its name. Pause the scan, let a cloud scan finish, then close the app (Ctrl+C in Terminal).
 2. Copy the whole MangaPoser folder, for example with AirDrop or a disk. Keep the old one until the new one works.
 3. On the new Mac: install [uv](https://docs.astral.sh/uv/), delete the hidden folder `.venv` in the copy (Cmd+Shift+. shows it), then double-click `start.command`. It installs what it needs.
-4. Open Models and press *Test this computer*. The new Mac gets a row of its own, and the graphics chip is tested again: the old Mac's answer is never used.
+4. Open Stats and press *Test this computer*. The new Mac gets a row of its own, and the graphics chip is tested again: the old Mac's answer is never used.
 
 Scan on one Mac at a time. The two copies don't sync, so go on with only one of them.
 
@@ -127,6 +135,7 @@ To remove the scanner itself: `uv run --no-sync --with "runpod>=2.5" rp flash un
 Cloud results travel between your computers through your own Modal storage (`code/cloud_share.py`, `share` in `app/cloud.py`). It costs no card time. Connect the same Modal account on both. The app looks when it opens, every ten minutes, and right after a scan. The Import page says what arrived.
 
 - Results of Runpod scans are copied there too, by the computer that started the scan. Modal's are there already. Scans made on a Mac are not shared yet.
+- How long every scan took travels the same way (`/stats`), so all your computers estimate from the same numbers. No names of series or chapters are in it, and each scan counts once.
 - The manga itself doesn't travel. A result waits until the chapter is imported. File names may differ: the pages have to be the very same pictures.
 - A chapter that was read on a computer before keeps the results it has there, unless the new ones are better (more exact joints, or 3D bodies that were missing). Names, favorites and corrections stay on each computer.
 - Don't scan the same chapter from two computers at once: you would pay twice.

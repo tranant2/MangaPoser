@@ -97,7 +97,7 @@ def start(L,root,cap,card,again=False,bodies=True,joints='sdpose',part=PART):
     s=P.stock().get(card)
     if not s or not s['where']: say(error=f'No {card} is free on Runpod right now. Choose another card, or try again later.',nocard=True); return
     dc=max(s['where'],key=lambda d:('LOW','MEDIUM','HIGH').index(s['where'][d])); ep=P.endpoint(); size=lambda x:os.path.getsize(f'{root}/{x}')
-    job=dict(provider='Runpod',id=time.strftime('%Y%m%d-%H%M%S'),card=card,dc=dc,endpoint=ep,volume=None,files=L,parts=[dict(files=p,id=None) for p in cut(L,size,part)],pre=0,total=len(L),cap=cap,got=[],rate=s['hour']/3600,at=time.time(),bodies=bodies,joints=joints)
+    job=dict(provider='Runpod',id=time.strftime('%Y%m%d-%H%M%S'),card=card,dc=dc,endpoint=ep,volume=None,files=L,parts=[dict(files=p,id=None) for p in cut(L,size,part)],pre=0,total=len(L),cap=cap,got=[],rate=s['hour']/3600,at=time.time(),bodies=bodies,joints=joints,model=joints)
     os.makedirs(F.DIR,exist_ok=True); os.path.exists(F.STOP) and os.remove(F.STOP); F.save(job)      # written down first: after a crash the storage can be found by its name
     try: job['volume']=P.make('manga-'+job['id'],dc,GB); F.save(job); P.aim(ep,card,s,dc,job['volume'],86400)
     except Exception as e: say(error=f'Runpod could not get ready. {e}'[:300]); job['over']='failed'; F.save(job); tidy(job); return
