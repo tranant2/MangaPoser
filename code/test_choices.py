@@ -13,7 +13,7 @@ P=dict(cj='sdpose',cb='cloud',find=True,body=True); S.pace=lambda:P; got=lambda 
 def ok(n,a,b): print('ok ' if a==b else 'BAD',n,a); a==b or bad.append(n)
 ok('cloud, only new',got('cloud',[]),[5,8]); ok('cloud, improve: DWPose, and 3D missing',got('cloud',[1]),[2,3,4,5,8]); P['cj']='sdpose_l'; ok('larger pictures improve SDPose too',got('cloud',[1]),[1,2,3,4,5,8])
 P['cj']='dwpose'; ok('never a less exact model',got('cloud',[1]),[5,8]); P.update(cj='sdpose',cb='off'); ok('no 3D wanted',got('cloud',[1]),[2,3,5,8]); P['cb']='cloud'
-ok('one finished chapter chosen by hand',got('cloud',[1],[2]),[2]); ok('nothing left to improve',got('cloud',[1],[6]),[]); ok('this Mac, new and 3D',got('mac',[]),[4,5,8]); ok('this Mac never replaces the cloud',got('mac',[1]),[3,4,5,8]); ok('with any model',[k['id'] for k in L[0]['chapters'] if S.better(k)],[1,2,3,4])
+ok('one finished chapter chosen by hand',got('cloud',[1],[2]),[2]); ok('SDPose never runs again on what only larger pictures can improve',[got('cloud',True,[1]),got('cloud',[1],[1,7]),sorted(v for v,_ in S.picked({1},'cloud',[1],[1]))],[[],[],[2,3,4,5,8]]); ok('nothing left to improve',got('cloud',[1],[6]),[]); ok('this Mac, new and 3D',got('mac',[]),[4,5,8]); ok('this Mac never replaces the cloud',got('mac',[1]),[3,4,5,8]); ok('with any model',[k['id'] for k in L[0]['chapters'] if S.better(k)],[1,2,3,4])
 ok('extra cards can be chosen',[cloud.choose('Runpod',x) for x in('L4','RTX 5090','A100')],[True,True,False])
 # a result from the other computer replaces only what is worse
 c.execute("insert into page(id,volume_id,number,file) values(1,1,1,'library/A/1.cbz::1')"); c.execute("insert into page_read(page_id,model) values(1,'final 2026-12')"); c.commit(); im=lambda **o:cloud.improves('library/A/1.cbz',o)

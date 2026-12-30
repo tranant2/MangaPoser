@@ -33,7 +33,7 @@ def meter(r,job,rate):
     g=lambda k:round(sum(c[k]*c['seconds'] for c in D)/w); on=r['spent']/rate-20; return dict(wait=round(r.get('wait',0),1),load=round(r.get('load',0),1),between=round(max(0,on-w-r.get('load',0)),1),work=round(w,1),busy=g('busy'),idle=g('idle'),watts=g('watts'),memory=max(c['memory'] for c in D),of=D[0]['of'],pages=sum(c['pages'] for c in D),poses=sum(c['poses'] for c in D),card=r.get('card','L40S'),spent=round(r['spent'],3),at=time.strftime('%Y-%m-%d'))
 def follow(vol,call,job,say,nap=3,each=None,who='Modal'):
     """each(chapter) is called when a result has arrived"""
-    got=set(job['got']); r=dict(done=[],spent=0.); told=None; slow=nap
+    got=set(job['got']); r=dict(done=[],spent=0.); told=None; slow=nap; line=False
     while True:
         print('',flush=True)      # if the app is gone this fails, and following ends. The scan on Modal goes on
         if os.path.exists(STOP) and not job.get('stopped'):
@@ -42,9 +42,12 @@ def follow(vol,call,job,say,nap=3,each=None,who='Modal'):
                 if status(call)=='over': job['stopped']=True
                 else: say(step='offline',spent=round(r['spent'],3)); time.sleep(5); continue
         st=status(call)
-        try: r=json.loads(b''.join(vol.read_file(f"/jobs/{job['id']}.json")))
+        try:
+            r=json.loads(b''.join(vol.read_file(f"/jobs/{job['id']}.json")))
+            if line: line=False; say(queued=False)
         except Exception as e:
             if not missing(e): st='away'
+            elif who=='Modal' and st=='running' and not line and time.time()-job['at']>30: line=True; say(queued=True)      # a scan writes this file as soon as it has a card
         if st=='away':
             if told!='away': say(step='offline',spent=round(r['spent'],3)); told='away'
             time.sleep(slow); slow=min(60,slow*2); continue
