@@ -62,14 +62,14 @@ Saving hand fits, names, actions and favorites only works on the claude.ai versi
 ## Import
 One page for everything that goes in. Choose a folder (one chapter, one series or a whole collection) and `app/collect.py` finds every series and chapter, leaves out what is already in the library and other versions of the same chapter, and shows a plan before adding anything. Clean .cbz files are cloned, so they take almost no extra space. If names look wrong, copy a short question for any AI and paste its answer back.
 
-Then pick where to find the poses: this Mac (free) or a rented Modal graphics card (`app/cloud.py` follows it, `code/cloud_scan.py` runs there). The page shows time and cost first, stops at your dollar limit, and asks before anything is scanned twice. The table `work` in app.db notes which machine scanned each chapter, how long each step took, and its pages, figures and poses; the table `machine` describes the machines. 
+Then pick where to find the poses: this Mac (free) or a rented graphics card at Modal or Runpod (`app/cloud.py` follows it; `code/scan_core.py` does the work at both, started by `code/cloud_scan.py` or `code/runpod_scan.py`). The page shows time and cost first, stops at your dollar limit, and asks before anything is scanned twice. The table `work` in app.db notes which machine scanned each chapter, how long each step took, and its pages, figures and poses; the table `machine` describes the machines. 
 
 **3D bodies on this Mac:** a cloud scan can read only the joints. That is about 20% cheaper (worked out, not measured), and this Mac then fits the 3D bodies, by its scan settings (about 1.2 seconds each on an M4). A pose can be found once its body is done. If the chapter had bodies already, they stay until then.
 
 Measured on 28 December 2026: 136 pages in 134 seconds, card 89% busy, about $0.83 for 1,000 pages with start-up.
 
 ### If the Mac crashes, sleeps or loses its connection
-**Cloud scan:** it runs on Modal's side, so it goes on and stops by itself at your limit (or after 24 hours). Open the app again: it reconnects and brings back what was finished meanwhile. The Import page shows how far it is. Closing the app doesn't stop the scan; the Stop button does. While chapters are still being sent, the Mac must stay on.
+**Cloud scan:** it runs at Modal or Runpod, so it goes on and stops by itself at your limit (or after 24 hours; at Runpod that is for each part). Open the app again: it reconnects and brings back what was finished meanwhile. The Import page shows how far it is. Closing the app doesn't stop the scan; the Stop button does. While chapters are still being sent, the Mac must stay on. At Runpod a very large scan is sent in parts of up to 4 GB, so there the Mac must stay on until the last part is sent.
 
 **Scan on this Mac:** open the app again. It carries on with the chapter it was reading.
 
@@ -102,6 +102,29 @@ CCIP (a model that runs here) decides which figures are the same character. It d
 
 ## Shapes
 All in `app/ui/shapes.js`: Circles (Mixed), Panels (Slanted, Action, Focus), Columns (Cut, Plain, Leaning) and Hexagons (Even, Big middle, Broken). Each hands out one outline at a time, nearest the middle first, and never moves one again, so the wall can grow without end. The outer edge is made of whole pieces. Only what is near the window is painted, in square blocks like a map, and only those pictures are fetched.
+
+## Runpod
+Set it up once, in Terminal, in the app's folder:
+
+    uv run --no-sync --with "runpod>=2.5" rp login                       # opens your browser and saves the key
+    uv run --no-sync --with "runpod>=2.5" python code/runpod_setup.py    # asks for the S3 key (Runpod settings, S3 API keys) without showing it
+    uv run --no-sync --with "runpod>=2.5" rp flash deploy code/runpod_app.py --python-version 3.12      # puts the scanner there. Again after changing scan_core.py or models.py
+
+The scanner costs nothing while it has no work. For each scan the app makes 10 GB of storage (about 3 cents a day), sends the chapters, and removes each one when its result is here. At the end it deletes the storage, but only once every finished result has arrived. If that fails, the Import page says so and has a button for it. By hand: `uv run --no-sync --with boto3 python code/runpod_scan.py clean`.
+
+To remove the scanner itself: `uv run --no-sync --with "runpod>=2.5" rp flash undeploy --app manga-scan --env default --yes`.
+
+`code/runpod_bench.py` compares cards on pages that Modal has scanned before; the answers are in `results/runpod_bench*.json`. `code/test_runpod.py` tries the whole scan against a pretend Runpod, free.
+
+## Two computers
+Cloud results travel between your computers through your own Modal storage (`code/cloud_share.py`, `share` in `app/cloud.py`). It costs no card time. Connect the same Modal account on both. The app looks when it opens, every ten minutes, and right after a scan. The Import page says what arrived.
+
+- Results of Runpod scans are copied there too, by the computer that started the scan. Modal's are there already. Scans made on a Mac are not shared yet.
+- The manga itself doesn't travel. A result waits until the chapter is imported. File names may differ: the pages have to be the very same pictures.
+- A chapter that was read on a computer before keeps the results it has there. Names, favorites and corrections stay on each computer.
+- Don't scan the same chapter from two computers at once: you would pay twice.
+
+`code/test_share.py` tries all this with two pretend computers, free.
 
 ## Common poses
 `app/common.py` looks for the pose with the most others nearly the same as it, takes that group out, and looks again. Nearly the same means: within 0.12 on the 3D distance that search uses (two random poses are about 0.39 apart), mirrored or not, and no visible arm or leg off by more than 45 degrees. Weak fits and close-ups are left out, figures with and without visible legs are counted apart, and a pose that is like no group is in no group. The groups come from a fixed sample of 3,000, then every pose is counted. The answer is kept in `cache/common.json` and counted again, in the background, once the number of poses has changed by a tenth.

@@ -1,0 +1,709 @@
+{
+ "at": "2026-12-29",
+ "pages": [
+  34,
+  34
+ ],
+ "cards": [
+  {
+   "card": "L40S",
+   "hour": 1.89,
+   "waited": 24,
+   "paid": 0.109,
+   "errors": [],
+   "models": {
+    "dwpose": [
+     {
+      "load": 0,
+      "pages": 34,
+      "poses": 150,
+      "seconds": 22.9,
+      "busy": 30,
+      "memory": 28.6,
+      "watts": 154,
+      "find": 22.7,
+      "joints": 0,
+      "eyes": 3.3,
+      "body": 4.7,
+      "modal": {
+       "figures": 150,
+       "same": 99.3,
+       "joints_moved": null,
+       "joint_p95": null,
+       "body_deg_median": 0.0141,
+       "body_deg_p95": 0.8746
+      },
+      "l40s": {
+       "figures": 150,
+       "same": 100.0,
+       "joints_moved": null,
+       "joint_p95": null,
+       "body_deg_median": 0.0026,
+       "body_deg_p95": 0.0026
+      }
+     }
+    ],
+    "sdpose": [
+     {
+      "load": 10.5,
+      "pages": 34,
+      "poses": 150,
+      "seconds": 39.1,
+      "busy": 57,
+      "memory": 16.6,
+      "watts": 203,
+      "find": 38.2,
+      "joints": 20.6,
+      "eyes": 9.7,
+      "body": 21.3,
+      "modal": {
+       "figures": 150,
+       "same": 99.3,
+       "joints_moved": 8.58,
+       "joint_p95": 0.0757,
+       "body_deg_median": 0.0233,
+       "body_deg_p95": 0.8746
+      },
+      "l40s": {
+       "figures": 150,
+       "same": 100.0,
+       "joints_moved": 0.0,
+       "joint_p95": 0.0,
+       "body_deg_median": 0.0026,
+       "body_deg_p95": 0.0026
+      }
+     },
+     {
+      "load": 10.4,
+      "pages": 34,
+      "poses": 157,
+      "seconds": 37.9,
+      "busy": 61,
+      "memory": 16.6,
+      "watts": 206,
+      "find": 37.2,
+      "joints": 19.8,
+      "eyes": 10.3,
+      "body": 20.8,
+      "modal": {
+       "figures": 157,
+       "same": 100.0,
+       "joints_moved": 6.3,
+       "joint_p95": 0.0622,
+       "body_deg_median": 0.0026,
+       "body_deg_p95": 0.253
+      },
+      "l40s": {
+       "figures": 157,
+       "same": 100.0,
+       "joints_moved": 0.0,
+       "joint_p95": 0.0,
+       "body_deg_median": 0.0026,
+       "body_deg_p95": 0.0026
+      }
+     }
+    ],
+    "sdpose_l": [
+     {
+      "load": 0,
+      "pages": 34,
+      "poses": 150,
+      "seconds": 54.6,
+      "busy": 80,
+      "memory": 28.6,
+      "watts": 245,
+      "find": 52.9,
+      "joints": 40.2,
+      "eyes": 13.8,
+      "body": 41.7,
+      "modal": {
+       "figures": 150,
+       "same": 99.3,
+       "joints_moved": 0.0,
+       "joint_p95": 0.0007,
+       "body_deg_median": 0.0104,
+       "body_deg_p95": 0.8746
+      },
+      "l40s": {
+       "figures": 150,
+       "same": 100.0,
+       "joints_moved": 0.0,
+       "joint_p95": 0.0,
+       "body_deg_median": 0.0026,
+       "body_deg_p95": 0.0026
+      }
+     }
+    ]
+   },
+   "name": "RTX 6000 Ada",
+   "gb": 45,
+   "cores": 128,
+   "fetched": 14.7,
+   "per1000": {
+    "dwpose": 0.354,
+    "sdpose": 0.594,
+    "sdpose_l": 0.843
+   }
+  },
+  {
+   "card": "RTX 5090",
+   "hour": 1.89,
+   "waited": 2,
+   "paid": 0.291,
+   "errors": [],
+   "models": {
+    "dwpose": [
+     {
+      "load": 0,
+      "pages": 34,
+      "poses": 149,
+      "seconds": 97,
+      "busy": 4,
+      "memory": 28.8,
+      "watts": 82,
+      "find": 96.8,
+      "joints": 0,
+      "eyes": 3.4,
+      "body": 7.7,
+      "modal": {
+       "figures": 149,
+       "same": 100.0,
+       "joints_moved": null,
+       "joint_p95": null,
+       "body_deg_median": 0.0574,
+       "body_deg_p95": 0.9186
+      },
+      "l40s": {
+       "figures": 150,
+       "same": 99.3,
+       "joints_moved": null,
+       "joint_p95": null,
+       "body_deg_median": 0.063,
+       "body_deg_p95": 0.8014
+      }
+     }
+    ],
+    "sdpose": [
+     {
+      "load": 20.6,
+      "pages": 34,
+      "poses": 149,
+      "seconds": 163.8,
+      "busy": 10,
+      "memory": 16.8,
+      "watts": 98,
+      "find": 163.2,
+      "joints": 14.1,
+      "eyes": 8.4,
+      "body": 21.6,
+      "modal": {
+       "figures": 149,
+       "same": 100.0,
+       "joints_moved": 8.49,
+       "joint_p95": 0.0742,
+       "body_deg_median": 0.0591,
+       "body_deg_p95": 0.9186
+      },
+      "l40s": {
+       "figures": 150,
+       "same": 99.3,
+       "joints_moved": 0.0,
+       "joint_p95": 0.0005,
+       "body_deg_median": 0.0665,
+       "body_deg_p95": 0.7979
+      }
+     },
+     {
+      "load": 0,
+      "pages": 34,
+      "poses": 157,
+      "seconds": 110.7,
+      "busy": 14,
+      "memory": 28.8,
+      "watts": 133,
+      "find": 110.1,
+      "joints": 14.7,
+      "eyes": 7.8,
+      "body": 15.6,
+      "modal": {
+       "figures": 157,
+       "same": 100.0,
+       "joints_moved": 6.38,
+       "joint_p95": 0.0622,
+       "body_deg_median": 0.0573,
+       "body_deg_p95": 0.6815
+      },
+      "l40s": {
+       "figures": 157,
+       "same": 100.0,
+       "joints_moved": 0.0,
+       "joint_p95": 0.0005,
+       "body_deg_median": 0.0573,
+       "body_deg_p95": 0.7152
+      }
+     }
+    ],
+    "sdpose_l": [
+     {
+      "load": 0,
+      "pages": 34,
+      "poses": 149,
+      "seconds": 107.6,
+      "busy": 25,
+      "memory": 29.3,
+      "watts": 181,
+      "find": 106.6,
+      "joints": 25,
+      "eyes": 14.7,
+      "body": 25.1,
+      "modal": {
+       "figures": 149,
+       "same": 100.0,
+       "joints_moved": 0.09,
+       "joint_p95": 0.0006,
+       "body_deg_median": 0.0574,
+       "body_deg_p95": 0.9186
+      },
+      "l40s": {
+       "figures": 150,
+       "same": 99.3,
+       "joints_moved": 0.09,
+       "joint_p95": 0.0005,
+       "body_deg_median": 0.0662,
+       "body_deg_p95": 0.7959
+      }
+     }
+    ]
+   },
+   "name": "RTX 5090",
+   "gb": 31.8,
+   "cores": 120,
+   "fetched": 50.4,
+   "per1000": {
+    "dwpose": 1.498,
+    "sdpose": 2.119,
+    "sdpose_l": 1.661
+   }
+  },
+  {
+   "card": "RTX 4090",
+   "hour": 1.34,
+   "waited": 24,
+   "paid": 0.147,
+   "errors": [],
+   "models": {
+    "dwpose": [
+     {
+      "load": 0,
+      "pages": 34,
+      "poses": 150,
+      "seconds": 30.4,
+      "busy": 23,
+      "memory": 16.9,
+      "watts": 112,
+      "find": 30.1,
+      "joints": 0,
+      "eyes": 3.3,
+      "body": 7.5,
+      "modal": {
+       "figures": 150,
+       "same": 99.3,
+       "joints_moved": null,
+       "joint_p95": null,
+       "body_deg_median": 0.0191,
+       "body_deg_p95": 0.9133
+      },
+      "l40s": {
+       "figures": 150,
+       "same": 100.0,
+       "joints_moved": null,
+       "joint_p95": null,
+       "body_deg_median": 0.0026,
+       "body_deg_p95": 0.3872
+      }
+     }
+    ],
+    "sdpose": [
+     {
+      "load": 23.4,
+      "pages": 34,
+      "poses": 150,
+      "seconds": 44.1,
+      "busy": 55,
+      "memory": 10.5,
+      "watts": 207,
+      "find": 43,
+      "joints": 21.6,
+      "eyes": 9.8,
+      "body": 25,
+      "modal": {
+       "figures": 150,
+       "same": 99.3,
+       "joints_moved": 8.67,
+       "joint_p95": 0.0756,
+       "body_deg_median": 0.0026,
+       "body_deg_p95": 0.9133
+      },
+      "l40s": {
+       "figures": 150,
+       "same": 100.0,
+       "joints_moved": 0.0,
+       "joint_p95": 0.0003,
+       "body_deg_median": 0.0026,
+       "body_deg_p95": 0.3922
+      }
+     },
+     {
+      "load": 19.7,
+      "pages": 34,
+      "poses": 157,
+      "seconds": 42,
+      "busy": 57,
+      "memory": 10.3,
+      "watts": 228,
+      "find": 41.2,
+      "joints": 21.5,
+      "eyes": 10,
+      "body": 24.7,
+      "modal": {
+       "figures": 157,
+       "same": 100.0,
+       "joints_moved": 6.3,
+       "joint_p95": 0.0622,
+       "body_deg_median": 0.0026,
+       "body_deg_p95": 0.2668
+      },
+      "l40s": {
+       "figures": 157,
+       "same": 100.0,
+       "joints_moved": 0.0,
+       "joint_p95": 0.0001,
+       "body_deg_median": 0.0026,
+       "body_deg_p95": 0.1776
+      }
+     }
+    ],
+    "sdpose_l": [
+     {
+      "load": 0,
+      "pages": 34,
+      "poses": 150,
+      "seconds": 59.9,
+      "busy": 74,
+      "memory": 16.6,
+      "watts": 260,
+      "find": 58,
+      "joints": 40.2,
+      "eyes": 15.3,
+      "body": 43.8,
+      "modal": {
+       "figures": 150,
+       "same": 99.3,
+       "joints_moved": 0.0,
+       "joint_p95": 0.0008,
+       "body_deg_median": 0.0156,
+       "body_deg_p95": 0.9003
+      },
+      "l40s": {
+       "figures": 150,
+       "same": 100.0,
+       "joints_moved": 0.0,
+       "joint_p95": 0.0003,
+       "body_deg_median": 0.0026,
+       "body_deg_p95": 0.3922
+      }
+     }
+    ]
+   },
+   "name": "RTX 4090",
+   "gb": 22.5,
+   "cores": 120,
+   "fetched": 87.3,
+   "per1000": {
+    "dwpose": 0.333,
+    "sdpose": 0.471,
+    "sdpose_l": 0.656
+   }
+  },
+  {
+   "card": "L4",
+   "hour": 0.75,
+   "waited": 30,
+   "paid": 0.097,
+   "errors": [],
+   "models": {
+    "dwpose": [
+     {
+      "load": 0,
+      "pages": 34,
+      "poses": 150,
+      "seconds": 38.7,
+      "busy": 34,
+      "memory": 16.3,
+      "watts": 45,
+      "find": 38.3,
+      "joints": 0,
+      "eyes": 6.8,
+      "body": 11.5,
+      "modal": {
+       "figures": 150,
+       "same": 99.3,
+       "joints_moved": null,
+       "joint_p95": null,
+       "body_deg_median": 0.0517,
+       "body_deg_p95": 0.821
+      },
+      "l40s": {
+       "figures": 150,
+       "same": 100.0,
+       "joints_moved": null,
+       "joint_p95": null,
+       "body_deg_median": 0.0497,
+       "body_deg_p95": 0.8177
+      }
+     }
+    ],
+    "sdpose": [
+     {
+      "load": 13.9,
+      "pages": 34,
+      "poses": 150,
+      "seconds": 88.3,
+      "busy": 82,
+      "memory": 10.3,
+      "watts": 64,
+      "find": 85.3,
+      "joints": 66,
+      "eyes": 28.3,
+      "body": 68.4,
+      "modal": {
+       "figures": 150,
+       "same": 99.3,
+       "joints_moved": 8.49,
+       "joint_p95": 0.0756,
+       "body_deg_median": 0.0525,
+       "body_deg_p95": 0.814
+      },
+      "l40s": {
+       "figures": 150,
+       "same": 100.0,
+       "joints_moved": 0.0,
+       "joint_p95": 0.0006,
+       "body_deg_median": 0.0501,
+       "body_deg_p95": 0.8177
+      }
+     },
+     {
+      "load": 10.7,
+      "pages": 34,
+      "poses": 157,
+      "seconds": 83.7,
+      "busy": 91,
+      "memory": 10.1,
+      "watts": 68,
+      "find": 81.4,
+      "joints": 70.2,
+      "eyes": 36.8,
+      "body": 72.4,
+      "modal": {
+       "figures": 157,
+       "same": 100.0,
+       "joints_moved": 6.3,
+       "joint_p95": 0.0622,
+       "body_deg_median": 0.0402,
+       "body_deg_p95": 0.4739
+      },
+      "l40s": {
+       "figures": 157,
+       "same": 100.0,
+       "joints_moved": 0.0,
+       "joint_p95": 0.0003,
+       "body_deg_median": 0.0185,
+       "body_deg_p95": 0.4166
+      }
+     }
+    ],
+    "sdpose_l": [
+     {
+      "load": 0,
+      "pages": 34,
+      "poses": 150,
+      "seconds": 140.9,
+      "busy": 91,
+      "memory": 16.5,
+      "watts": 68,
+      "find": 135.8,
+      "joints": 121.8,
+      "eyes": 49.4,
+      "body": 125.7,
+      "modal": {
+       "figures": 150,
+       "same": 99.3,
+       "joints_moved": 0.0,
+       "joint_p95": 0.0006,
+       "body_deg_median": 0.0525,
+       "body_deg_p95": 0.821
+      },
+      "l40s": {
+       "figures": 150,
+       "same": 100.0,
+       "joints_moved": 0.0,
+       "joint_p95": 0.0004,
+       "body_deg_median": 0.0499,
+       "body_deg_p95": 0.8177
+      }
+     }
+    ]
+   },
+   "name": "L4",
+   "gb": 22.5,
+   "cores": 128,
+   "fetched": 31.6,
+   "per1000": {
+    "dwpose": 0.237,
+    "sdpose": 0.527,
+    "sdpose_l": 0.863
+   }
+  },
+  {
+   "card": "RTX A4500",
+   "hour": 0.58,
+   "waited": 1,
+   "paid": 0.074,
+   "errors": [],
+   "models": {
+    "dwpose": [
+     {
+      "load": 0,
+      "pages": 34,
+      "poses": 149,
+      "seconds": 77.3,
+      "busy": 14,
+      "memory": 16.3,
+      "watts": 128,
+      "find": 76.9,
+      "joints": 0,
+      "eyes": 6.6,
+      "body": 10.6,
+      "modal": {
+       "figures": 149,
+       "same": 100.0,
+       "joints_moved": null,
+       "joint_p95": null,
+       "body_deg_median": 0.011,
+       "body_deg_p95": 0.8127
+      },
+      "l40s": {
+       "figures": 150,
+       "same": 99.3,
+       "joints_moved": null,
+       "joint_p95": null,
+       "body_deg_median": 0.0446,
+       "body_deg_p95": 0.651
+      }
+     }
+    ],
+    "sdpose": [
+     {
+      "load": 11.5,
+      "pages": 34,
+      "poses": 149,
+      "seconds": 103.3,
+      "busy": 46,
+      "memory": 10.3,
+      "watts": 148,
+      "find": 101.6,
+      "joints": 42.9,
+      "eyes": 19.3,
+      "body": 45.3,
+      "modal": {
+       "figures": 149,
+       "same": 100.0,
+       "joints_moved": 8.67,
+       "joint_p95": 0.0774,
+       "body_deg_median": 0.02,
+       "body_deg_p95": 0.8127
+      },
+      "l40s": {
+       "figures": 150,
+       "same": 99.3,
+       "joints_moved": 0.0,
+       "joint_p95": 0.0006,
+       "body_deg_median": 0.0445,
+       "body_deg_p95": 0.651
+      }
+     },
+     {
+      "load": 0,
+      "pages": 34,
+      "poses": 157,
+      "seconds": 103.5,
+      "busy": 48,
+      "memory": 16.3,
+      "watts": 156,
+      "find": 102.1,
+      "joints": 45.8,
+      "eyes": 21.4,
+      "body": 47.3,
+      "modal": {
+       "figures": 157,
+       "same": 100.0,
+       "joints_moved": 6.38,
+       "joint_p95": 0.0622,
+       "body_deg_median": 0.0282,
+       "body_deg_p95": 0.7036
+      },
+      "l40s": {
+       "figures": 157,
+       "same": 100.0,
+       "joints_moved": 0.0,
+       "joint_p95": 0.0005,
+       "body_deg_median": 0.0026,
+       "body_deg_p95": 0.6325
+      }
+     }
+    ],
+    "sdpose_l": [
+     {
+      "load": 0,
+      "pages": 34,
+      "poses": 149,
+      "seconds": 131.3,
+      "busy": 62,
+      "memory": 16.3,
+      "watts": 168,
+      "find": 128.6,
+      "joints": 76.9,
+      "eyes": 32.7,
+      "body": 80.1,
+      "modal": {
+       "figures": 149,
+       "same": 100.0,
+       "joints_moved": 0.0,
+       "joint_p95": 0.0005,
+       "body_deg_median": 0.0203,
+       "body_deg_p95": 0.8127
+      },
+      "l40s": {
+       "figures": 150,
+       "same": 99.3,
+       "joints_moved": 0.0,
+       "joint_p95": 0.0006,
+       "body_deg_median": 0.0428,
+       "body_deg_p95": 0.6487
+      }
+     }
+    ]
+   },
+   "name": "RTX A4500",
+   "gb": 20,
+   "cores": 48,
+   "fetched": 28.5,
+   "per1000": {
+    "dwpose": 0.366,
+    "sdpose": 0.49,
+    "sdpose_l": 0.622
+   }
+  }
+ ]
+}

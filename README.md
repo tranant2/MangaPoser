@@ -38,7 +38,7 @@ It also:
 
 - **groups figures by character.** You give the name once, and new chapters pick it up.
 - **scans quietly**: at full speed, only while you're away, or at night.
-- **can rent a graphics card** through [Modal](https://modal.com) for big libraries. It shows the price first and stops at your limit. Measured: about $0.83 for 1,000 pages.
+- **can rent a graphics card** through [Modal](https://modal.com) or [Runpod](https://runpod.io) for big libraries. It shows the price first and stops at your limit. Measured: about $0.83 for 1,000 pages.
 - **has a light and a dark look**, and works on other devices on the same Wi-Fi.
 
 ## How it works

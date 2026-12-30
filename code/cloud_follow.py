@@ -3,12 +3,14 @@
     MODAL_ENVIRONMENT=manga-gpu uv run --no-sync --with modal python code/cloud_follow.py            # reconnect to the last scan
     MODAL_ENVIRONMENT=manga-gpu uv run --no-sync --with modal python code/cloud_follow.py want.txt   # bring back finished chapters that never arrived
 Looking and bringing back uses no graphics card. An empty file cache/cloud/stop makes it stop the scan on Modal."""
-import os,sys,json,time,hashlib
+import os,sys,json,time,hashlib,threading
 ROOT=os.path.dirname(os.path.dirname(os.path.abspath(__file__))); DIR=os.environ.get('MANGA_CLOUD_DIR') or ROOT+'/cache/cloud'; VOL='manga-library'
 JOB,STOP=DIR+'/job.json',DIR+'/stop'; key=lambda f:hashlib.sha1(f.encode()).hexdigest()[:16]
+LOCK=threading.Lock()
 def save(j):
-    with open(JOB+'.part','w') as f: json.dump(j,f)
-    os.replace(JOB+'.part',JOB)
+    with LOCK:
+        with open(JOB+'.part','w') as f: json.dump(j,f)
+        os.replace(JOB+'.part',JOB)
 def bring(vol,f):
     k=key(f)+'.json.gz'; p=f'{DIR}/{k}'
     with open(p+'.part','wb') as o: [o.write(c) for c in vol.read_file('/results/'+k)]
@@ -28,7 +30,8 @@ def meter(r,job,rate):
     D=[c for c in r['done'] if 'busy' in c]; w=sum(c['seconds'] for c in D)
     if not w: return None
     g=lambda k:round(sum(c[k]*c['seconds'] for c in D)/w); on=r['spent']/rate-20; return dict(wait=round(r.get('wait',0),1),load=round(r.get('load',0),1),between=round(max(0,on-w-r.get('load',0)),1),work=round(w,1),busy=g('busy'),idle=g('idle'),watts=g('watts'),memory=max(c['memory'] for c in D),of=D[0]['of'],pages=sum(c['pages'] for c in D),poses=sum(c['poses'] for c in D),card=r.get('card','L40S'),spent=round(r['spent'],3),at=time.strftime('%Y-%m-%d'))
-def follow(vol,call,job,say,nap=3):
+def follow(vol,call,job,say,nap=3,each=None,who='Modal'):
+    """each(chapter) is called when a result has arrived"""
     got=set(job['got']); r=dict(done=[],spent=0.); told=None; slow=nap
     while True:
         print('',flush=True)      # if the app is gone this fails, and following ends. The scan on Modal goes on
@@ -47,7 +50,7 @@ def follow(vol,call,job,say,nap=3):
         slow=nap; new=[c for c in r['done'] if c['file'] not in got]
         try:
             for c in new:
-                bring(vol,c['file']); got.add(c['file']); job['got']=sorted(got); save(job); told='chapter'
+                bring(vol,c['file']); each and each(c['file']); got.add(c['file']); job['got']=sorted(got); save(job); told='chapter'
                 say(step='chapter',file=c['file'],n=job['pre']+len(got),total=job['total'],spent=round(r['spent'],3),**{k:c[k] for k in('pages','poses','seconds') if k in c})
         except Exception as e:
             if missing(e): got.add(c['file']); r.setdefault('bad',[]).append(c['file']); continue
@@ -59,7 +62,7 @@ def follow(vol,call,job,say,nap=3):
     m=meter(r,job,job['rate'])
     if m: say(meter=m)
     n=job['pre']+len(got); left=job['total']-n; bad=r.get('bad',[])
-    if end in('failed','lost') or bad: say(error=f"{len(bad)} chapter{'s' if len(bad)!=1 else ''} could not be scanned. The first: {bad[0]}" if bad else 'Modal ended the scan early. Start it again: finished chapters are kept, and it goes on with the rest.')
+    if end in('failed','lost') or bad: say(error=f"{len(bad)} chapter{'s' if len(bad)!=1 else ''} could not be scanned. The first: {bad[0]}" if bad else who+' ended the scan early. Start it again: finished chapters are kept, and it goes on with the rest.')
     say(step='done' if end=='lost' else {'failed':'done'}.get(end,end),n=n,total=job['total'],left=left,spent=round(r['spent'],2))
 def collect(vol,L,say):
     """chapters that were finished on Modal but never arrived here, or were improved there since"""

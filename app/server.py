@@ -57,7 +57,7 @@ def status():
             try: n+=len(names(v['file']))
             except Exception: pass
         _t[:]=[time.time(),dict(pages=n)]
-    c=main(); r=c.execute("select (select count(*) from page_read) done,(select count(*) from pose where source='sam3d_body') d3,(select count(*) from figure where pose_chance>=?) want,(select count(*) from figure where pose_chance is not null) figs,(select page_id from page_read where model not like 'copy%' order by at desc,page_id desc limit 1) page,(select figure_id from pose where source='sam3d_body' order by id desc limit 1) fig",(cutoff(),)).fetchone(); c.close(); a=app(); s=a.execute('select count(*) from pose3d').fetchone()[0]; q=a.execute("select count(*) from import where state in('copying','reading','reading3d')").fetchone()[0]+a.execute('select count(*) from now').fetchone()[0]+a.execute('select count(*) from scan').fetchone()[0]; a.close(); return dict(_t[1],read=r['done'],d3=r['d3']+s,want=r['want'],figs=r['figs'],page=r['page'],fig=r['fig'],terminal=other_reader(),wait=must_wait(),steps=steps(),run=run(),cloud=dict(n=cloud.ST['n'],of=cloud.ST['total']) if cloud.state()['running'] and cloud.ST.get('kind')=='scan' else None,paused=bool(pace().get('paused')),line=a_line(),busy=0 if pace().get('paused') else q,searchable=len(IX.ids))
+    c=main(); r=c.execute("select (select count(*) from page_read) done,(select count(*) from pose where source='sam3d_body') d3,(select count(*) from figure where pose_chance>=?) want,(select count(*) from figure where pose_chance is not null) figs,(select page_id from page_read where model not like 'copy%' order by at desc,page_id desc limit 1) page,(select figure_id from pose where source='sam3d_body' order by id desc limit 1) fig",(cutoff(),)).fetchone(); c.close(); a=app(); s=a.execute('select count(*) from pose3d').fetchone()[0]; q=a.execute("select count(*) from import where state in('copying','reading','reading3d')").fetchone()[0]+a.execute('select count(*) from now').fetchone()[0]+a.execute('select count(*) from scan').fetchone()[0]; a.close(); return dict(_t[1],read=r['done'],d3=r['d3']+s,want=r['want'],figs=r['figs'],page=r['page'],fig=r['fig'],terminal=other_reader(),wait=must_wait(),steps=steps(),run=run(),cloud=dict(n=cloud.ST['n'],of=cloud.ST['total']) if cloud.state()['running'] and cloud.ST.get('kind')=='scan' else None,arrived=cloud.arrived(),paused=bool(pace().get('paused')),line=a_line(),busy=0 if pace().get('paused') else q,searchable=len(IX.ids))
 def library():
     c=main(); cut=cutoff(); S=c.execute('select id,coalesce(title,name) title from series order by 2').fetchall(); V=c.execute("select id,series_id,number,chapter,title,file from volume where file like '%.cbz'").fetchall(); R=dict(c.execute('select p.volume_id,count(*) from page p join page_read r on r.page_id=p.id group by 1').fetchall()); W_={r[0]:(r[1],r[2]) for r in c.execute("select p.volume_id,count(*),sum(exists(select 1 from pose q where q.figure_id=f.id and q.source='sam3d_body')) from figure f join page p on p.id=f.page_id where f.pose_chance>=? group by 1",(cut,))}
     for v,w,d in c.execute("select p.volume_id,count(*),sum(exists(select 1 from pose q where q.figure_id=f.id and q.source='sam3d_body')) from page_read r join page p on p.id=r.page_id join figure f on f.page_id=cast(substr(r.model,14) as int) where r.model like 'copy of page %' and f.pose_chance>=? group by 1",(cut,)).fetchall(): a,b=W_.get(v,(0,0)); W_[v]=(a+w,b+d)      # repeated pages count with their original
@@ -219,8 +219,8 @@ def nameall(d):
         i=int(k)-1; v=str(v).strip()[:60]
         if 0<=i<len(P) and v: a.execute('update person set name=? where id=?',(v,P[i]['id'])); n+=1
     cast.bump(a); a.commit(); a.close(); cast.group(sid); cast.apply(sid); return dict(castof(sid),named=n)      # numbers with the same name become one character
-PAGE=.6; MACPAGE=4.6; PRIOR=100; FASTER='2026-12-29 10:20',.6      # cloud scans from before this moment read the joints from larger pictures, and count for that much of their time
-# tested seconds a page in the cloud and on an M-series Mac. They count as much as 100 pages, so your own scans soon outweigh them
+MACPAGE=4.6; PRIOR=100; FASTER='2026-12-29 10:20',.6      # cloud scans from before this moment read the joints from larger pictures, and count for that much of their time
+# tested seconds a page in the cloud and on an M-series Mac. They count as much as 100 pages, so your own scans soon outweigh them. Runpod's cards have their own number in cloud.TESTED
 def kind(k):
     """new, part (only the 3D bodies are missing), mac or cloud (finished there)"""
     return (k['by'] or 'mac') if k['p']>=100 else 'part' if k['read']>=k['pages'] else 'new'
@@ -238,15 +238,18 @@ def learn(W,first):
     for p,s,k in W: a=G.setdefault(k,[0,0.]); a[0]+=p; a[1]+=s
     return dict(page=m,sd=v**.5,chapters=len(W),pages=P,sure=(P+PRIOR)/60,series={k:(PRIOR*m+a[1])/(PRIOR+a[0]) for k,a in G.items()})
 def rates(L):
-    """what is scanned here and in the cloud, and how long a page takes. For this computer only its own scans count, and before those its own test"""
-    a=app(); W={r['volume_id']:dict(r) for r in a.execute('select * from work order by at desc')}; me=machine.me()['id']; t=a.execute('select test from machine where id=?',(me,)).fetchone(); a.close(); t=json.loads(t[0]) if t and t[0] else None; T={p:dict(chapters=0,pages=0,poses=0) for p in('mac','cloud')}; D=dict(mac=[],cloud=[]); pc=pace()['pace']; own=(t['chip'] or t['cpu'])['page'] if t else MACPAGE
+    """what is scanned here and in the cloud, and how long a page takes. Each cloud card has its own number. A card you haven't used yet is worked out from your scans at Modal and from the test of both. For this computer only its own scans count, and before those its own test"""
+    a=app(); W={r['volume_id']:dict(r) for r in a.execute('select * from work order by at desc')}; me=machine.me()['id']; t=a.execute('select test from machine where id=?',(me,)).fetchone(); a.close(); t=json.loads(t[0]) if t and t[0] else None; T={p:dict(chapters=0,pages=0,poses=0) for p in('mac','cloud')}; D={'mac':[],**{k:[] for k in cloud.TESTED}}; pc=pace()['pace']; own=(t['chip'] or t['cpu'])['page'] if t else MACPAGE
     for x in L:
         for k in x['chapters']:
             q=kind(k); w=W.get(k['id'])
             if q not in T: continue
             z=T[q]; z['chapters']+=1; z['pages']+=k['pages']; z['poses']+=k['want']
-            if w and w['place']==q and w['sec']: (q=='cloud' and w['pace']!='part' or w['machine']==me and (w['pace'] or 'full')==pc) and D[q].append((k['pages'],w['sec']*(FASTER[1] if q=='cloud' and (w['at'] or '')<FASTER[0] else 1),x['id'],w['at']))
-    for p,d in(('mac',own*(3 if pc=='quiet' else 1)),('cloud',PAGE)): D[p].sort(key=lambda w:w[3],reverse=True); Z=learn([w[:3] for w in D[p]],d); T[p].update(page=Z['page'],sd=Z['sd'],n=Z['chapters'],series=Z['series'])
+            if w and w['place']==q and w['sec']: o=next((o for o in cloud.TESTED if cloud.same(w['machine'],o)),None) if q=='cloud' else 'mac'; (o and w['pace']!='part' if q=='cloud' else w['machine']==me and (w['pace'] or 'full')==pc) and D[o].append((k['pages'],w['sec']*(FASTER[1] if q=='cloud' and (w['at'] or '')<FASTER[0] else 1),x['id'],w['at']))
+    def z_(p,d): return learn([w[:3] for w in sorted(D[p],key=lambda w:w[3],reverse=True)],d)
+    M=z_(cloud.CARD,cloud.TESTED[cloud.CARD]); C={k:M if k==cloud.CARD else z_(k,M['page']*s/cloud.TESTED[cloud.CARD]) for k,s in cloud.TESTED.items()}
+    for p,Z in(('mac',z_('mac',own*(3 if pc=='quiet' else 1))),('cloud',C[cloud.choice()])): T[p].update(page=Z['page'],sd=Z['sd'],n=Z['chapters'],series=Z['series'])
+    T['cloud']['cards']={k:Z['page'] for k,Z in C.items()}
     return T
 _q=[None,None]; _r=[0,None]
 def label_(v): return label(dict(number=v[2],chapter=v[3],title=v[4],file=v[5]))
@@ -348,19 +351,20 @@ def progress():
 def machines():
     """the comparison on the Models page, the test of this computer, and what the rest of the library would take"""
     L=library(); T=rates(L); left=round(sum(k['pages']*(1-k['p']/100) for x in L for k in x['chapters'])); c=T['cloud']['page']
-    R=machine.compare(); t=next((r['test'] for r in R if r['here']),None); n=left or 1000; return dict(progress(),rows=R,gpu=gpustate(),left=left,rest=dict(pages=n,here=n*(t['chip'] or t['cpu'])['page'],cloud=n*c+60,cost=(n*c+35)*cloud.SECOND) if t else None)
+    R=machine.compare(); t=next((r['test'] for r in R if r['here']),None); n=left or 1000; return dict(progress(),rows=R,gpu=gpustate(),left=left,rest=dict(pages=n,here=n*(t['chip'] or t['cpu'])['page'],cloud=n*c+cloud.BEGIN[cloud.choice()[0]][0],cost=(n*c+cloud.BEGIN[cloud.choice()[0]][1])*cloud.second(),card=' '.join(cloud.choice())) if t else None)
 def importing():
     """everything the Import page shows about scanning: what is left in each series, what it would take here or in the cloud, and how the two compare"""
-    L=library(); T=rates(L); S=[]; J=cloud.stored(); c=main(); V=dict(c.execute('select id,file from volume').fetchall()); c.close(); st=dict(n=0,all=0,bytes=0)
+    L=library(); T=rates(L); each=T['cloud'].pop('cards'); S=[]; J=cloud.stored(); rp=cloud.choice()[0]=='Runpod'; c=main(); V=dict(c.execute('select id,file from volume').fetchall()); c.close(); st=dict(n=0,all=0,bytes=0)
     for x in L:
         o=dict(id=x['id'],title=x['title'],all=len(x['chapters']),busy=0,stored=0,**{f'{a_}{b_}':0 for a_ in('new','part','mac','cloud') for b_ in('','p','b')})
         for k in x['chapters']:
             q=kind(k); o[q]+=1; o[q+'p']+=k['pages']; o['busy']+=bool(k['state']); f=V.get(k['id']); z=os.path.getsize(os.path.join(ROOT,f)); up=J['files'].get(f)==z; st['all']+=1; st['n']+=up; o['stored']+=up
-            if not up: st['bytes']+=z; o[q+'b']+=z
+            if not up: st['bytes']+=z
+            if rp or not up: o[q+'b']+=z      # nothing stays at Runpod, so there every chapter is sent
         S.append(o)
     for o in S: o['tmac'],o['tcloud']=[T[p]['series'].get(o['id'],T[p]['page']) for p in('mac','cloud')]
     for p in T: T[p].pop('series')
-    return dict(cloud.state(),series=S,second=cloud.SECOND,stats=T,store=dict(st,speed=J['speed']),chip=machine.me().get('chip'),cores=os.cpu_count(),gpu=gpustate(),pace=scannow(),steps=steps())
+    return dict(cloud.state(),series=S,second=cloud.second(),begin=cloud.BEGIN[cloud.choice()[0]],offers=[dict(provider=p,card=c,hour=cloud.PRICE[p,c][0]*3600,k=1000*s*cloud.PRICE[p,c][0]) for (p,c),s in each.items()],stats=T,store=dict(st,speed=J['speed']),chip=machine.me().get('chip'),cores=os.cpu_count(),gpu=gpustate(),pace=scannow(),steps=steps())
 def gpustate():
     """this computer's own graphics: what the test found, or how far it is"""
     o=dict(cuda=nvidia(),card=False)
@@ -684,13 +688,20 @@ class H(BaseHTTPRequestHandler):
             if a=='cloudconnect':
                 if not cloud.connect(): raise No('uv was not found on this Mac. Open the app with start.command once, then try again.')
                 return s.out(cloud.state())
+            if a=='cloudseen': cloud.arrived(True); return s.out(cloud.state())
+            if a=='cloudclean': cloud.tidy(); return s.out(cloud.state())
+            if a=='cloudchoose':
+                if not cloud.choose(str(d.get('provider')),str(d.get('card'))): raise No('That card isn’t offered.')
+                cloud.check(); return s.out(cloud.state())
             if a=='cloudadd': cloud.add(lambda f:_w.clear()); return s.out(cloud.state())
             if a=='cloudstart':
                 cap=float(d.get('cap',0)); again=bool(d.get('again'))
                 if not 0<cap<=100: raise No('Set a spending limit between $0.10 and $100.')
                 F=[f for _,f in picked(set(map(int,d.get('series',[]))),'cloud',again,d.get('vids'))]
                 if not F: raise No('Everything you chose is already scanned.')
-                if not cloud.start(F,cap,again,lambda f:_w.clear(),bodies=pace()['cb']=='cloud',model=pace()['cj']): raise No('A cloud scan is already running.')
+                try:
+                    if not cloud.start(F,cap,again,lambda f:_w.clear(),bodies=pace()['cb']=='cloud',model=pace()['cj']): raise No('A cloud scan is already running.')
+                except cloud.Left as e: raise No(str(e))
                 return s.out(cloud.state())
         if a=='try':
             t=re.sub(r'[^a-z0-9]','',str(d.get('token')))[:40]; return s.out(dict(id=trynew(t,os.path.join(STAGE,t))))
@@ -727,4 +738,4 @@ if __name__=='__main__':
     finally:
         if W and W.poll() is None: W.terminate()
         shutil.rmtree(CACHE+'/try',ignore_errors=True); GT['run'] and GT['run'].poll() is None and GT['run'].terminate(); on=cloud.leave(); collect.stop()
-        print('Stopped. Everything is saved.'+(' The cloud scan goes on at Modal, up to your limit. Open the app again to bring it back.' if on else ''))
+        print('Stopped. Everything is saved.'+(f' The cloud scan goes on at {on}, up to your limit. Open the app again to bring it back.' if on else ''))

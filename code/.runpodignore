@@ -1,0 +1,6 @@
+# only the scan itself goes to Runpod
+*
+!runpod_app.py
+!scan_core.py
+!models.py
+!final_model.json

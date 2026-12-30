@@ -50,7 +50,8 @@ def tables():
         if k.split()[0] not in H: a.execute(f'alter table work add column {k}')
     a.commit(); a.close()
 def keep(i,place,info): a=app(); a.execute("insert into machine(id,place,info,at) values(?,?,?,datetime('now','localtime')) on conflict(id) do update set info=excluded.info,at=excluded.at",(i,place,json.dumps(info))); a.commit(); a.close(); return i
-def card(provider,name,memory,hour): return keep(re.sub(r'[^a-z0-9]+','-',f'{provider} {name}'.lower()),'cloud',dict(kind='card',provider=provider,name=name,ram=memory,hour=round(hour,3)))
+def cardid(provider,name): return re.sub(r'[^a-z0-9]+','-',f'{provider} {name}'.lower())
+def card(provider,name,memory,hour): return keep(cardid(provider,name),'cloud',dict(kind='card',provider=provider,name=name,ram=memory,hour=round(hour,3)))
 def sign(cloud_id):
     """at the start of the app: this computer gets its row, and scans from before machines were noted are given to it, or to the only card there was then"""
     import gpu; m=me(); a=app(); others=a.execute("select count(*) from machine where place='mac' and id<>?",(m['id'],)).fetchone()[0]; a.close(); keep(m['id'],'mac',{**m,**disk()}); gpu.mine(m['id'],not others); a=app()

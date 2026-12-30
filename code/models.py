@@ -1,6 +1,6 @@
 """Manga-aware models, all ONNX, all on the processor (no graphics card). Used by test_models.py."""
 import os,json,numpy as np,cv2,onnxruntime as ort,zipfile
-ROOT=os.environ.get('MANGA_ROOT') or os.path.dirname(os.path.dirname(os.path.abspath(__file__))); MD=os.environ.get('MANGA_MODELS') or os.path.join(ROOT,'models'); PROV=(['CUDAExecutionProvider'] if os.environ.get('MANGA_GPU') else [])+['CPUExecutionProvider']      # the cloud scan turns the graphics card on
+ROOT=os.environ.get('MANGA_ROOT') or os.path.dirname(os.path.dirname(os.path.abspath(__file__))); MD=os.environ.get('MANGA_MODELS') or os.path.join(ROOT,'models'); PROV=([('CUDAExecutionProvider',{'arena_extend_strategy':'kSameAsRequested','cudnn_conv_use_max_workspace':'0'}) if os.environ.get('MANGA_GPU_SMALL') else 'CUDAExecutionProvider'] if os.environ.get('MANGA_GPU') else [])+['CPUExecutionProvider']      # the cloud scan turns the graphics card on
 def provs(f):
     """where a model runs: the processor, unless the test in app/gpu.py found that this computer's graphics chip is faster and just as right"""
     if os.environ.get('MANGA_GPU'): return PROV
